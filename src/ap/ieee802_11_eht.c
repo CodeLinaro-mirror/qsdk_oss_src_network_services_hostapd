@@ -800,9 +800,6 @@ size_t hostapd_eid_eht_ml_reconfig_len(struct hostapd_data *hapd)
 	size_t len, sta_prof_len = 0;
 	struct hostapd_data *link_bss;
 
-	if (!hapd->conf->mld_ap || !hapd->mld)
-		return 0;
-
 	/* Include WLAN_EID_EXT_MULTI_LINK (1) */
 	len = 1;
 	/* Control Field */
@@ -852,9 +849,6 @@ u8 *hostapd_eid_eht_reconf_ml(struct hostapd_data *hapd,
 	u16 control;
 	u8 *pos = eid;
 	bool sta_profile_present = false;
-
-	if (!hostapd_eid_eht_ml_reconfig_len(hapd))
-		return eid;
 
 	*pos++ = WLAN_EID_EXTENSION;
 	*pos++ = 0;
@@ -1506,13 +1500,9 @@ size_t hostapd_eid_eht_ml_beacon_len(struct hostapd_data *hapd,
 				     bool is_uhr_sta, bool include_bss_load_age,
 				     bool skip_uhr_extn)
 {
-	size_t len = hostapd_eid_eht_ml_len(hapd, info, include_mld_id, false,
+	return hostapd_eid_eht_ml_len(hapd, info, include_mld_id, false,
 					    include_ext_cap, false, is_uhr_sta,
 					    include_bss_load_age, skip_uhr_extn);
-
-	if (!(hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD))
-		len += hostapd_eid_eht_ml_reconfig_len(hapd);
-	return len;
 }
 
 

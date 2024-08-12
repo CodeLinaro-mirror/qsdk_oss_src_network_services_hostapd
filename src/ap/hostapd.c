@@ -864,7 +864,6 @@ static void hostapd_link_remove_timeout_handler(void *eloop_data,
 	ieee802_11_set_beacon(hapd);
 
 	if (!hapd->eht_mld_link_removal_count) {
-		hapd->eht_mld_link_removal_inprogress = false;
 		hostapd_free_link_stas(hapd);
 		hostapd_disable_iface(hapd->iface);
 		return;
@@ -981,19 +980,17 @@ check_hapd:
 static int hostapd_send_ml_reconfig_link_removal(struct hostapd_data *hapd,
 						 u32 count)
 {
-	struct driver_reconfig_link_removal_params params = { 0 };
-	int ret = -1;
+	struct driver_reconfig_link_removal_params params;
+	int ret;
 
 	params.link_id = hapd->mld_link_id;
 	params.removal_count = count;
 
 	params.ml_reconfig_elem_len = hostapd_eid_eht_ml_reconfig_len(hapd);
-	if (!params.ml_reconfig_elem_len)
-		goto out;
 	params.ml_reconfig_elem = os_zalloc(params.ml_reconfig_elem_len);
 
 	if (!params.ml_reconfig_elem)
-		goto out;
+		return -1;
 
 	/* check if the link being removed is currently enabled in ttlm,
 	 * if so deny the link removal.
@@ -1011,12 +1008,7 @@ static int hostapd_send_ml_reconfig_link_removal(struct hostapd_data *hapd,
 	/*send NL with tbtt count and ml reconfig ie */
 	ret = hostapd_drv_ml_reconfig_link_remove(hapd, WPA_IF_AP_BSS, &params);
 
-out:
 	os_free(params.ml_reconfig_elem);
-	if (ret) {
-		hapd->eht_mld_link_removal_inprogress = false;
-		hapd->eht_mld_link_removal_count = 0;
-	}
 
 	return ret;
 }
@@ -1033,7 +1025,7 @@ static bool is_link_reconfigure_allowed(struct hostapd_data *hapd)
 	u8 num_repurposed_links = 0;
 #endif /* CONFIG_QCN_EXTN */
 
-	if (!hapd->conf->mld_ap || !mld || !mld->num_links) {
+	if (!hapd->mld->num_links) {
 		wpa_printf(MSG_ERROR, "mld_ap is NOT set\n");
 		return false;
 	}
@@ -1134,6 +1126,9 @@ static bool is_link_reconfigure_allowed(struct hostapd_data *hapd)
 	}
 
 	for_each_mld_link(link_bss, hapd) {
+		if (link_bss == hapd)
+			continue;
+
 		/* Currently we support removing only one link
 		 * at a time from a MLD
 		 */
@@ -1154,8 +1149,7 @@ int hostapd_link_remove(struct hostapd_data *hapd, u32 count,
 	struct hostapd_iface *iface = hapd->iface;
 	size_t i;
 
-	if (!hapd->conf->mld_ap || !hapd->mld || !hapd->started ||
-	    !count || count > 255 || hapd->eht_mld_link_removal_inprogress)
+	if (!hapd->conf->mld_ap)
 		return -1;
 
 	wpa_printf(MSG_DEBUG,
@@ -1205,8 +1199,11 @@ int hostapd_link_remove(struct hostapd_data *hapd, u32 count,
 non_repurpose_link_remove:
 #endif /* CONFIG_QCN_EXTN */
 
+	hapd->eht_mld_link_removal_count = count;
+
 	if (iface->drv_flags2 & WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD) {
 	    if (!is_link_reconfigure_allowed(hapd)) {
+		    hapd->eht_mld_link_removal_count = 0;
 		    wpa_printf(MSG_INFO, "link reconfigure is currently not applicable\n");
 		    return -1;
 	    }
@@ -1217,20 +1214,7 @@ non_repurpose_link_remove:
 	     */
 	    if (iface->conf->mbssid != MBSSID_DISABLED &&
 		hapd == hostapd_mbssid_get_tx_bss(hapd)) {
-		    for (i = 0; i < iface->num_bss; i++) {
-			    struct hostapd_data *bss = iface->bss[i];
-
-			    if (bss == hapd ||
-				 hostapd_mbssid_get_tx_bss(bss) != hapd)
-				    continue;
-			    if (!bss->conf->mld_ap || bss->disabled ||
-				bss->eht_mld_link_removal_inprogress ||
-				!bss->beacon_set_done)
-				    continue;
-			    if (!bss->started || !is_link_reconfigure_allowed(bss))
-				    return -1;
-		    }
-		    for (i = 0; i < iface->num_bss; i++) {
+		    for (i = 1; i < iface->num_bss; i++) {
 			    struct hostapd_data *bss = hapd->iface->bss[i];
 
 			    if (bss == hapd ||
@@ -1252,12 +1236,9 @@ non_repurpose_link_remove:
 	    }
 
 	    hapd->eht_mld_link_removal_inprogress = true;
-	    hapd->eht_mld_link_removal_count = count;
 	    return hostapd_send_ml_reconfig_link_removal(hapd, count);
 	}
 
-	hapd->eht_mld_link_removal_count = count;
-	hapd->eht_mld_link_removal_inprogress = true;
 	eloop_register_timeout(0, TU_TO_USEC(hapd->iconf->beacon_int),
 			       hostapd_link_remove_timeout_handler,
 			       hapd, NULL);

@@ -1537,11 +1537,11 @@ struct sta_info * ap_sta_add(struct hostapd_data *hapd, const u8 *addr)
 }
 
 
+#ifdef CONFIG_IEEE80211BE
 void set_link_id_for_each_partner_link_sta(struct hostapd_data *hapd,
 					   struct sta_info *psta,
 					   int link_id)
 {
-#ifdef CONFIG_IEEE80211BE
 	struct sta_info *lsta;
 	struct hostapd_data *lhapd;
 
@@ -1563,7 +1563,6 @@ void set_link_id_for_each_partner_link_sta(struct hostapd_data *hapd,
 		}
 
 	}
-#endif /* CONFIG_IEEE80211BE */
 }
 
 
@@ -1574,7 +1573,6 @@ int set_for_each_partner_link_sta(struct hostapd_data *hapd,
 					    struct sta_info *sta,
 					    void *data))
 {
-#ifdef CONFIG_IEEE80211BE
 	struct sta_info *lsta;
 	struct hostapd_data *lhapd;
 	int ret = 0;
@@ -1593,10 +1591,8 @@ int set_for_each_partner_link_sta(struct hostapd_data *hapd,
 			return ret;
 	}
 	return ret;
-#else /* CONFIG_IEEE80211BE */
-	return 0;
-#endif /* CONFIG_IEEE80211BE */
 }
+#endif /* CONFIG_IEEE80211BE */
 
 
 static int ap_sta_remove(struct hostapd_data *hapd, struct sta_info *sta)

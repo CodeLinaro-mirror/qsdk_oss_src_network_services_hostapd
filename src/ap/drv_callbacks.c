@@ -4221,22 +4221,17 @@ static void hostapd_update_link_removal_field(struct hostapd_data *hapd,
 					      enum wpa_event_type event)
 {
 	struct hostapd_data *phapd = NULL, *tx_hapd = NULL, *thapd = NULL;
-	struct hostapd_iface *iface;
+	struct hostapd_iface *iface, **tmp;
 	unsigned int i;
 	struct hapd_interfaces *interfaces;
 #ifdef CONFIG_WNM_AP
-	u8 bss_term_dur[12] = { 0 };
+	u8 bss_term_dur[12];
 	u8 req_mode;
+	u32 total_us;
 #endif
 	bool is_6g = false;
 
-	if (!hapd->conf->mld_ap || !hapd->mld || !hapd->started ||
-	    !(hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD))
-		return;
-
 	if (event == EVENT_LINK_REMOVAL_STARTED) {
-		if (!ev || ev->link_removal_count > 255)
-			return;
 #ifdef CONFIG_WNM_AP
 		req_mode = WNM_BSS_TM_REQ_DISASSOC_IMMINENT |
 			   WNM_BSS_TM_REQ_BSS_TERMINATION_INCLUDED |
@@ -4252,9 +4247,10 @@ static void hostapd_update_link_removal_field(struct hostapd_data *hapd,
 		 * element is sent will be equal/greater than the last beacon with ML
 		 * reconfiguration element will be sent.
 		 */
-		WPA_PUT_LE64(&bss_term_dur[2], ev->tsf +
-			(u64) ev->link_removal_count *
-			TU_TO_USEC(hapd->iconf->beacon_int));
+		total_us = host_to_le16(ev->link_removal_count) *
+			   TU_TO_USEC(hapd->iconf->beacon_int);
+		bss_term_dur[2] = ev->tsf + total_us;
+		os_memset(&bss_term_dur[3], 0, 7); /* Optional */
 
 		wnm_send_bss_tm_req(hapd, NULL, req_mode, ev->link_removal_count,
 				    0x01, &bss_term_dur[0], 0x01, NULL, NULL, 0,
@@ -4263,8 +4259,6 @@ static void hostapd_update_link_removal_field(struct hostapd_data *hapd,
 		hapd->eht_mld_link_removal_count = ev->link_removal_count;
 		hapd->eht_mld_link_removal_inprogress = true;
 	} else if (event == EVENT_LINK_REMOVAL_COMPLETED) {
-		if (!hapd->eht_mld_link_removal_inprogress)
-			return;
 		hapd->eht_mld_link_removal_inprogress = false;
 		hapd->eht_mld_link_removal_count = 0;
 
@@ -4302,6 +4296,12 @@ static void hostapd_update_link_removal_field(struct hostapd_data *hapd,
 					iface = NULL;
 					os_remove_in_array(interfaces->iface, interfaces->count, sizeof(struct hostapd_iface *), i);
 					interfaces->count--;
+					tmp = os_realloc_array(interfaces->iface,
+							       interfaces->count,
+							       sizeof(struct hostapd_iface *));
+					if (!tmp)
+						return;
+					interfaces->iface = tmp;
 					break;
 				}
 			}
@@ -4995,20 +4995,11 @@ void hostapd_wpa_event(void *ctx, enum wpa_event_type event,
 		hostapd_update_link_removal_field(hapd, NULL,
 						  EVENT_LINK_REMOVAL_COMPLETED);
 		break;
-	case EVENT_LINK_RECONFIG: {
-		struct hostapd_data *link_hapd;
-
-		if (!data || !hapd->conf->mld_ap || !hapd->mld ||
-		    data->link_removal_event.link_id >= MAX_NUM_MLD_LINKS ||
-		    data->link_removal_event.link_removal_count > 255)
-			break;
-		link_hapd = hostapd_mld_get_link_bss(
-			hapd, data->link_removal_event.link_id);
-		if (link_hapd && link_hapd->eht_mld_link_removal_inprogress)
-			link_hapd->eht_mld_link_removal_count =
-				data->link_removal_event.link_removal_count;
+	case EVENT_LINK_RECONFIG:
+		link_hapd = switch_link_hapd(hapd, data->link_removal_event.link_id);
+		if (link_hapd->eht_mld_link_removal_inprogress)
+			link_hapd->eht_mld_link_removal_count = data->link_removal_event.link_removal_count;
 		break;
-	}
 	case EVENT_TTLM_UPDATE:
 		if (!data)
 			break;

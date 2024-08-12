@@ -659,6 +659,7 @@ static inline int set_partner_sta_cb_##obj_name(struct hostapd_data *hapd, \
 set_for_each_partner_link_sta(hapd, sta, data, set_partner_sta_cb_##objname)
 
 DEFINE_PARTNER_STA_FUNC_CB(wpa_sm)
+#ifdef CONFIG_IEEE80211BE
 int set_for_each_partner_link_sta(struct hostapd_data *hapd,
 				  struct sta_info *psta,
 				  void *data,
@@ -667,6 +668,7 @@ int set_for_each_partner_link_sta(struct hostapd_data *hapd,
 void set_link_id_for_each_partner_link_sta(struct hostapd_data *hapd,
 					   struct sta_info *psta,
 					   int link_id);
+#endif /* CONFIG_IEEE80211BE */
 
 int ap_for_each_sta(struct hostapd_data *hapd,
 		    int (*cb)(struct hostapd_data *hapd, struct sta_info *sta,

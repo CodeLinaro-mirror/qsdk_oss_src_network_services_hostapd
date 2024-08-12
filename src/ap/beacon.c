@@ -1051,9 +1051,7 @@ static size_t hostapd_probe_resp_elems_len(struct hostapd_data *hapd,
 				!!params->mld_ap, param_ext_cap,
 				true, true,
 				!!(params->mld_ap->conf->skip_uhr_extn & SKIP_UHR_EXTN_PROBE_RESP));
-			if (params->mld_ap->iface->drv_flags2 &
-			    WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD)
-				buflen += hostapd_eid_eht_ml_reconfig_len(params->mld_ap);
+			buflen += hostapd_eid_eht_ml_reconfig_len(params->mld_ap);
 
 			if (hapd->conf->mld_ap)
 				buflen += hostapd_eid_eht_ml_beacon_len(
@@ -1076,9 +1074,7 @@ static size_t hostapd_probe_resp_elems_len(struct hostapd_data *hapd,
 		}
 
 		/* ML reconfigure feature */
-		if (hapd->conf->mld_ap &&
-		    (hapd->iface->drv_flags2 &
-		     WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD))
+		if (hapd->conf->mld_ap)
 			buflen += hostapd_eid_eht_ml_reconfig_len(hapd);
 
 		if (hapd->conf->mld_ap)
@@ -1541,9 +1537,7 @@ static u8 * hostapd_probe_resp_fill_elems(struct hostapd_data *hapd,
 				pos, !!params->mld_ap, p_ext_cap,
 				true, true,
 				!!(params->mld_ap->conf->skip_uhr_extn & SKIP_UHR_EXTN_PROBE_RESP));
-			if (params->mld_ap->iface->drv_flags2 &
-			    WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD)
-				pos = hostapd_eid_eht_reconf_ml(params->mld_ap, pos);
+			pos = hostapd_eid_eht_reconf_ml(params->mld_ap, pos);
 
 			if (hapd->conf->mld_ap)
 				pos = hostapd_eid_eht_ml_beacon(
@@ -1559,10 +1553,7 @@ static u8 * hostapd_probe_resp_fill_elems(struct hostapd_data *hapd,
 							!!(hapd->conf->skip_uhr_extn & SKIP_UHR_EXTN_PROBE_RESP));
 		}
 		/* ML reconfigure feature */
-		/* Software removal is already included by the ML beacon helper. */
-		if (hapd->conf->mld_ap &&
-		    (hapd->iface->drv_flags2 &
-		     WPA_DRIVER_FLAGS2_MLD_LINK_REMOVAL_OFFLOAD))
+		if (hapd->conf->mld_ap)
 			pos = hostapd_eid_eht_reconf_ml(hapd, pos);
 
 		pos = hostapd_eid_eht_capab(hapd, pos, IEEE80211_MODE_AP);

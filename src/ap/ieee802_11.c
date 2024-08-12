@@ -11222,7 +11222,9 @@ handle_assoc_sa_query_timeout_ml_setup(struct hostapd_data *hapd,
 			wpa_printf(MSG_DEBUG, "Allowing reassociation of MLD STA " MACSTR
 				   " after SA Query timeout", MAC2STR(mld_addr));
 		sta->mld_info.mld_sta = true;
+#ifdef CONFIG_IEEE80211BE
 		set_link_id_for_each_partner_link_sta(hapd, sta, link_id);
+#endif /* CONFIG_IEEE80211BE */
 		sta->mld_assoc_link_id = link_id;
 		os_memcpy(sta->mld_info.common_info.mld_addr, mld_addr, ETH_ALEN);
 		os_memcpy(sta->mld_info.links[link_id].peer_addr, mgmt->sa, ETH_ALEN);
@@ -11280,7 +11282,9 @@ static int hostapd_reset_sta_for_skip_sa_query(struct hostapd_data *hapd,
 			   " without doing SA Query procedure", MAC2STR(sta->addr));
 	wpa_auth_sta_deinit(sta->wpa_sm);
 	sta->wpa_sm = NULL;
+#ifdef CONFIG_IEEE80211BE
 	SET_EACH_PARTNER_STA_OBJ(hapd, sta, wpa_sm, NULL);
+#endif /* CONFIG_IEEE80211BE */
 	hostapd_drv_sta_remove(hapd, sta->addr);
 	ap_sta_remove_link_sta(hapd, sta, 0, true);
 
@@ -11676,7 +11680,9 @@ static void handle_assoc(struct hostapd_data *hapd,
 			   MACSTR ", resetting ML info", MAC2STR(sta->addr));
 		wpa_auth_sta_deinit(sta->wpa_sm);
 		sta->wpa_sm = NULL;
+#ifdef CONFIG_IEEE80211BE
 		SET_EACH_PARTNER_STA_OBJ(hapd, sta, wpa_sm, NULL);
+#endif /* CONFIG_IEEE80211BE */
 		hostapd_drv_sta_remove(hapd, sta->addr);
 		ap_sta_remove_link_sta(hapd, sta, 0, true);
 
@@ -18333,7 +18339,8 @@ static size_t hostapd_eid_mbssid_elem_len(struct hostapd_data *hapd,
 			nontx_profile_len += hostapd_eid_eht_basic_ml_len(
 				bss, NULL, true, false, ext_cap, true, false,
 				!!(bss->conf->skip_uhr_extn & SKIP_UHR_EXTN_BCN));
-			nontx_profile_len += hostapd_eid_eht_ml_reconfig_len(bss);
+			if (bss->eht_mld_link_removal_inprogress)
+				nontx_profile_len += hostapd_eid_eht_ml_reconfig_len(bss);
 		}
 #ifdef CONFIG_QCN_EXTN
 		}
@@ -18649,7 +18656,8 @@ static u8 * hostapd_eid_mbssid_elem(struct hostapd_data *hapd, u8 *eid, u8 *end,
 							      true, false, ext_cap,
 							      true, false, false,
 							      !!(bss->conf->skip_uhr_extn & SKIP_UHR_EXTN_BCN));
-			eid = hostapd_eid_eht_reconf_ml(bss, eid);
+			if (bss->eht_mld_link_removal_inprogress)
+				eid = hostapd_eid_eht_reconf_ml(bss, eid);
 		}
 #ifdef CONFIG_QCN_EXTN
 		}

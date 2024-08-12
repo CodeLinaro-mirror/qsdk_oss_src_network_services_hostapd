@@ -1819,85 +1819,69 @@ mlme_event_mgmt_critical_update(struct i802_bss *bss, struct nlattr *rx_cu_param
 
 static void
 mlme_event_mgmt_link_removal_update(struct i802_bss *bss,
-				    struct nlattr *params)
+				    struct nlattr *rx_link_removal_params)
 {
-	struct nlattr *attrs[NL80211_CU_ATTR_MAX + 1];
+	struct nlattr *link_removal[NL80211_CU_ATTR_MAX + 1];
+	struct nlattr *mld_list;
 	struct nlattr *mld[NL80211_CU_MLD_ATTR_MAX + 1];
+	struct nlattr *link_list;
 	struct nlattr *link[NL80211_CU_MLD_LINK_ATTR_MAX + 1];
-	struct nlattr *mld_entry, *link_entry;
-	struct wpa_driver_nl80211_data *drv;
-	struct i802_bss *event_bss, *candidate;
-	struct i802_link *event_link;
 	union wpa_event_data event;
-	int mld_rem, link_rem;
-	u32 ifindex;
-	u8 link_id;
-	u16 count;
+	int mld_list_rem, link_list_rem;
+
 	/* Link removal attribute policy */
-	static const struct nla_policy attr_policy[NL80211_CU_ATTR_MAX + 1] = {
-		[NL80211_CU_ATTR_MLD_LIST] = { .type = NLA_NESTED },
-	};
+	static const struct nla_policy
+		link_removal_attr_policy[NL80211_CU_ATTR_MAX + 1] = {
+			[NL80211_CU_ATTR_MLD_LIST] = { .type = NLA_NESTED },
+		};
+
 	/* MLD attribute policy */
-	static const struct nla_policy mld_policy[NL80211_CU_MLD_ATTR_MAX + 1] = {
-		[NL80211_CU_MLD_ATTR_IFINDEX] = { .type = NLA_U32 },
-		[NL80211_CU_MLD_ATTR_LINK_LIST] = { .type = NLA_NESTED },
-	};
+	static const struct nla_policy
+		mld_attr_policy[NL80211_CU_MLD_ATTR_MAX + 1] = {
+			[NL80211_CU_MLD_ATTR_IFINDEX] = { .type = NLA_U32 },
+			[NL80211_CU_MLD_ATTR_LINK_LIST] = { .type = NLA_NESTED },
+		};
+
 	/* Link attribute policy */
-	static const struct nla_policy link_policy[NL80211_CU_MLD_LINK_ATTR_MAX + 1] = {
-		[NL80211_CU_MLD_LINK_ATTR_ID] = { .type = NLA_U8 },
-		[NL80211_CU_ATTR_AP_REMOVAL_COUNT] = { .type = NLA_U16 },
-	};
+	static const struct nla_policy
+		link_policy[NL80211_CU_MLD_LINK_ATTR_MAX + 1] = {
+			[NL80211_CU_MLD_LINK_ATTR_ID] = { .type = NLA_U8 },
+			[NL80211_CU_ATTR_AP_REMOVAL_COUNT] = { .type = NLA_U16 },
+		};
 
-	if (nla_parse_nested(attrs, NL80211_CU_ATTR_MAX, params, attr_policy) ||
-	    !attrs[NL80211_CU_ATTR_MLD_LIST])
+	nla_parse_nested(link_removal, NL80211_CU_ATTR_MAX,
+			 rx_link_removal_params, link_removal_attr_policy);
+
+	if (!link_removal[NL80211_CU_ATTR_MLD_LIST]) {
+		wpa_printf(MSG_DEBUG, "nl80211: Couldn't parse link_removal attribute\n");
 		return;
+	}
 
-	nla_for_each_nested(mld_entry, attrs[NL80211_CU_ATTR_MLD_LIST], mld_rem) {
-		if (nla_parse_nested(mld, NL80211_CU_MLD_ATTR_MAX, mld_entry,
-				     mld_policy) ||
-		    !mld[NL80211_CU_MLD_ATTR_IFINDEX] ||
-		    !mld[NL80211_CU_MLD_ATTR_LINK_LIST])
-			continue;
-		ifindex = nla_get_u32(mld[NL80211_CU_MLD_ATTR_IFINDEX]);
-		event_bss = NULL;
-		/* A broadcast request can carry countdowns for multiple MLDs. */
-		dl_list_for_each(drv, &bss->drv->global->interfaces,
-				 struct wpa_driver_nl80211_data, list) {
-			if (drv->nlmode != NL80211_IFTYPE_AP)
-				continue;
-			for (candidate = drv->first_bss; candidate;
-			     candidate = candidate->next) {
-				if ((u32) candidate->ifindex == ifindex) {
-					event_bss = candidate;
-					break;
+	nla_for_each_nested(mld_list, link_removal[NL80211_CU_ATTR_MLD_LIST], mld_list_rem) {
+		if (nla_parse_nested(mld, NL80211_CU_MLD_ATTR_MAX, mld_list,
+			mld_attr_policy) || !mld[NL80211_CU_MLD_ATTR_LINK_LIST])
+			return;
+
+		if (mld[NL80211_CU_MLD_ATTR_LINK_LIST]) {
+			nla_for_each_nested(link_list, mld[NL80211_CU_MLD_ATTR_LINK_LIST],
+					    link_list_rem) {
+				if (nla_parse_nested(link, NL80211_CU_MLD_LINK_ATTR_MAX,
+						     link_list, link_policy))
+					return;
+
+				os_memset(&event, 0, sizeof(event));
+				if (link[NL80211_CU_MLD_LINK_ATTR_ID]) {
+					event.link_removal_event.link_id =
+						nla_get_u8(link[NL80211_CU_MLD_LINK_ATTR_ID]);
+
+					if (link[NL80211_CU_ATTR_AP_REMOVAL_COUNT])
+						event.link_removal_event.link_removal_count =
+							nla_get_u16(link[NL80211_CU_ATTR_AP_REMOVAL_COUNT]);
+
+					wpa_supplicant_event(bss->ctx,
+							     EVENT_LINK_RECONFIG, &event);
 				}
 			}
-			if (event_bss)
-				break;
-		}
-		if (!event_bss)
-			continue;
-
-		nla_for_each_nested(link_entry, mld[NL80211_CU_MLD_ATTR_LINK_LIST],
-				    link_rem) {
-			if (nla_parse_nested(link, NL80211_CU_MLD_LINK_ATTR_MAX,
-					     link_entry, link_policy) ||
-			    !link[NL80211_CU_MLD_LINK_ATTR_ID] ||
-			    !link[NL80211_CU_ATTR_AP_REMOVAL_COUNT])
-				continue;
-			link_id = nla_get_u8(link[NL80211_CU_MLD_LINK_ATTR_ID]);
-			count = nla_get_u16(link[NL80211_CU_ATTR_AP_REMOVAL_COUNT]);
-			if (link_id >= MAX_NUM_MLD_LINKS || count > 255 ||
-			    !(event_bss->valid_links & BIT(link_id)))
-				continue;
-			event_link = nl80211_get_link(event_bss, link_id);
-			if (!event_link || !event_link->ctx)
-				continue;
-			os_memset(&event, 0, sizeof(event));
-			event.link_removal_event.link_id = link_id;
-			event.link_removal_event.link_removal_count = count;
-			wpa_supplicant_event(event_link->ctx, EVENT_LINK_RECONFIG,
-					     &event);
 		}
 	}
 }
@@ -3790,48 +3774,53 @@ static void nl80211_radar_event(struct i802_bss *bss, struct nlattr **tb)
 }
 
 
-static void nl80211_link_removal_event(struct i802_bss *bss,
-				       struct nlattr **tb, bool started)
+static void nl80211_link_removal_event(struct i802_bss *bss, struct nlattr **tb, bool started)
 {
 	union wpa_event_data data;
-	struct i802_link *link;
-	u8 link_id;
-
-	if (!tb || !tb[NL80211_ATTR_MLO_LINK_ID] ||
-	    nla_len(tb[NL80211_ATTR_MLO_LINK_ID]) < 1)
-		return;
-	link_id = nla_get_u8(tb[NL80211_ATTR_MLO_LINK_ID]);
-
-	/*
-	 * Verify the link received is not removed or stopped while
-	 * host sends the link removal started/completed event.
-	 */
-	if (link_id >= MAX_NUM_MLD_LINKS || !(bss->valid_links & BIT(link_id)) ||
-	    !(bss->active_links & BIT(link_id))) {
-		wpa_printf(MSG_DEBUG,
-			   "ignoring link removal event from link_id:%d", link_id);
-		return;
-	}
-	link = nl80211_get_link(bss, link_id);
-	if (!link || !link->ctx)
-		return;
+	struct i802_link *mld_link = bss->flink;
+	void *ctx = bss->ctx;
+	int link_id;
 
 	os_memset(&data, 0, sizeof(data));
-	data.link_removal_event.link_id = link_id;
-	if (started) {
-		if (!tb[NL80211_ATTR_AP_REMOVAL_COUNT] ||
-		    !tb[NL80211_ATTR_TSF] ||
-		    nla_len(tb[NL80211_ATTR_AP_REMOVAL_COUNT]) < 4 ||
-		    nla_len(tb[NL80211_ATTR_TSF]) < 8)
-			return;
-		data.link_removal_event.link_removal_count =
-			nla_get_u32(tb[NL80211_ATTR_AP_REMOVAL_COUNT]);
-		if (data.link_removal_event.link_removal_count > 255)
-			return;
-		data.link_removal_event.tsf = nla_get_u64(tb[NL80211_ATTR_TSF]);
+
+	if (!tb) {
+		wpa_printf(MSG_ERROR, "tb is not set\n");
+		return;
 	}
-	wpa_supplicant_event(link->ctx, started ? EVENT_LINK_REMOVAL_STARTED :
-			     EVENT_LINK_REMOVAL_COMPLETED, &data);
+
+	if (!tb[NL80211_ATTR_AP_REMOVAL_COUNT] ||
+	    !tb[NL80211_ATTR_TSF]) {
+		wpa_printf(MSG_ERROR, "ignoring unknown event since count and tsf is not set\n");
+		return;
+	}
+
+	data.link_removal_event.link_removal_count =
+		nla_get_u32(tb[NL80211_ATTR_AP_REMOVAL_COUNT]);
+	data.link_removal_event.tsf =
+		nla_get_u64(tb[NL80211_ATTR_TSF]);
+
+	if (tb[NL80211_ATTR_MLO_LINK_ID]) {
+		link_id = data.link_removal_event.link_id =
+			nla_get_u8(tb[NL80211_ATTR_MLO_LINK_ID]);
+
+		/*
+		 * Verify the link received is not removed or stopped while
+		 * host sends the link removal started/completed event.
+		 */
+		if (link_id >= MAX_NUM_MLD_LINKS || !(bss->valid_links & BIT(link_id)) ||
+		    !(bss->active_links & BIT(link_id))) {
+			wpa_printf(MSG_DEBUG,
+				   "ignoring link removal event from link_id:%d", link_id);
+			return;
+		}
+		mld_link = nl80211_get_link(bss, link_id);
+		ctx = mld_link->ctx;
+
+		wpa_supplicant_event(ctx, started ? EVENT_LINK_REMOVAL_STARTED:
+				     EVENT_LINK_REMOVAL_COMPLETED, &data);
+	}
+	else
+		wpa_printf(MSG_ERROR, "Ignoring link removal event as link_id is not set\n");
 }
 
 
@@ -6917,7 +6906,7 @@ static void do_process_drv_event(struct i802_bss *bss, int cmd,
 			   tb[NL80211_ATTR_STA_WME],
 			   tb[NL80211_ATTR_REQ_IE], NULL,
 			   tb[NL80211_ATTR_MLO_LINK_ID],
-			   tb[NL80211_ATTR_RXMGMT_LINK_REMOVAL_UPDATE], NULL, tb[NL80211_ATTR_SMD_CTX]);
+			   NULL, NULL, tb[NL80211_ATTR_SMD_CTX]);
 		break;
 	case NL80211_CMD_CONNECT:
 	case NL80211_CMD_ROAM:

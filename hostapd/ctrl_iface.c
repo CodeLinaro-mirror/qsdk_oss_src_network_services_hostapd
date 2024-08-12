@@ -8358,12 +8358,14 @@ static int hostapd_ctrl_iface_link_remove(struct hostapd_data *hapd, char *cmd)
 {
 	u32 count = atoi(cmd);
 
-	if (!count)
+	if (!count) {
 		count = MIN_ML_RECONF_COUNT;
-	if (count < MIN_ML_RECONF_COUNT || count > MAX_ML_RECONF_COUNT ||
-	    !hapd->conf->mld_ap) {
-		wpa_printf(MSG_ERROR, "Invalid ML link removal request (count=%u)",
-			   count);
+	} else if (count < MIN_ML_RECONF_COUNT || count > MAX_ML_RECONF_COUNT) {
+		wpa_printf(MSG_ERROR, "Invalid link removal count:%d allowed range %d-%d\n",
+			   count, MIN_ML_RECONF_COUNT, MAX_ML_RECONF_COUNT);
+		return -1;
+	} else if (!hapd->conf->mld_ap) {
+		wpa_printf(MSG_ERROR, "ML reconfigure is not supported in non-MLO case\n");
 		return -1;
 	}
 
