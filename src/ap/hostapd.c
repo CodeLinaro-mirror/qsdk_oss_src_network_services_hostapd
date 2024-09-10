@@ -5445,8 +5445,8 @@ static void hostapd_multi_mbssid_set_sta_aid(struct hostapd_data *tx_bss)
 
 	num_bss = (1 << hostapd_max_bssid_indicator(tx_bss));
 
-	for (i = 0; i < num_bss && i < AID_WORDS * 32; i++)
-		tx_bss->sta_aid[i / 32] |= BIT(i % 32);
+	for (i = 0; i < num_bss; i++)
+		tx_bss->sta_aid[0] |= BIT(i);
 }
 
 
@@ -8521,7 +8521,6 @@ static int hostapd_data_alloc(struct hostapd_iface *hapd_iface,
 	if (hapd_iface->bss == NULL)
 		return -1;
 
-	hapd_iface->num_bss = conf->num_bss;
 	for (i = 0; i < conf->num_bss; i++) {
 		hapd = hapd_iface->bss[i] =
 			hostapd_alloc_bss_data(hapd_iface, conf, conf->bss[i]);
@@ -8539,7 +8538,6 @@ static int hostapd_data_alloc(struct hostapd_iface *hapd_iface,
 			}
 			os_free(hapd_iface->bss);
 			hapd_iface->bss = NULL;
-			hapd_iface->num_bss = 0;
 			return -1;
 		}
 		hapd->msg_ctx = hapd;
@@ -8547,6 +8545,7 @@ static int hostapd_data_alloc(struct hostapd_iface *hapd_iface,
 	}
 
 	hapd_iface->conf = conf;
+	hapd_iface->num_bss = conf->num_bss;
 
 	hapd->cca_count = HE_BSS_COLOR_CCA_COUNT_DEFAULT;
 	return 0;
