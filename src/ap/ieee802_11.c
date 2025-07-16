@@ -16744,19 +16744,19 @@ static bool hostapd_rnr_get_bss_info(struct hostapd_data *hapd,
 	    bss_chwidth == CONF_OPER_CHWIDTH_USE_HT)
 		secondary_channel = 0;
 
+#ifdef CONFIG_QCN_EXTN
+	if (bss_chwidth == CONF_OPER_CHWIDTH_320MHZ &&
+	    bss->iconf->downgrade_320mhz_opclass) {
+		hostapd_modify_supported_op_class_for_320mhz_extn(
+			bss->iface->freq, op_class);
+		*channel = bss->iconf->channel;
+	} else
+#endif /* CONFIG_QCN_EXTN */
 	if (ieee80211_freq_to_channel_ext(
 		    bss->iface->freq,
 		    secondary_channel, bss_chwidth,
 		    op_class, channel) == NUM_HOSTAPD_MODES)
 		return false;
-
-#ifdef CONFIG_QCN_EXTN
-	if (hostapd_get_oper_chan_width_of_bss(bss) ==
-	    CONF_OPER_CHWIDTH_320MHZ &&
-	    bss->iconf->downgrade_320mhz_opclass)
-		hostapd_modify_supported_op_class_for_320mhz_extn(
-			bss->iface->freq, op_class);
-#endif
 
 	return true;
 }
