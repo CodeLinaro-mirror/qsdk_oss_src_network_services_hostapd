@@ -3806,7 +3806,7 @@ static int hostapd_config_fill(struct hostapd_config *conf,
 		bss->probe_resp_rate = rate;
 		bss->probe_resp_rate_type = rate_type;
 	} else if (os_strcmp(buf, "beacon_rate") == 0) {
-		enum beacon_rate_type rate_type = BEACON_RATE_LEGACY;
+		enum beacon_rate_type rate_type;
 		int val;
 
 		if (os_strncmp(pos, "ht:", 3) == 0) {
