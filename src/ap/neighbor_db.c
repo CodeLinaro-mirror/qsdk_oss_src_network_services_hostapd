@@ -1254,7 +1254,7 @@ hostapd_neighbor_set_scan_report(struct hostapd_data *hapd,
 		enum nr_chan_width width;
 		u8 center_freq1_idx = 0, center_freq2_idx = 0;
 		struct wpabuf *nr;
-		int ht = 0, vht = 0, eht = 0;
+		int ht = 0, vht = 0, he = 0, eht = 0;
 		int sec_chan = 0;
 		u8 op_class, chan;
 		u32 info;
@@ -1295,6 +1295,8 @@ hostapd_neighbor_set_scan_report(struct hostapd_data *hapd,
 				vht_width = vht_oper->vht_op_info_chwidth;
 		}
 
+		he = !!elems.he_capabilities || !!elems.he_operation;
+
 		/* Get channel and opmode */
 		if (ieee80211_freq_to_channel_ext(bss->freq, sec_chan,
 						  vht_width, &op_class,
@@ -1306,9 +1308,7 @@ hostapd_neighbor_set_scan_report(struct hostapd_data *hapd,
 
 		eht = hostapd_is_eht_enabled(hapd);
 		/* Get phy type */
-		phy_type = ieee80211_get_phy_type(bss->freq, ht, vht,
-						  elems.he_operation != NULL,
-						  eht);
+		phy_type = ieee80211_get_phy_type(bss->freq, ht, vht, he, eht);
 		if (phy_type == PHY_TYPE_UNSPECIFIED) {
 			wpa_printf(MSG_DEBUG,
 				   "NR: Cannot determine BSS phy type");
