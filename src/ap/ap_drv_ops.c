@@ -2046,11 +2046,6 @@ int hostapd_drv_set_muedca_mode(struct hostapd_data *hapd, int mode, int radio_i
 static int hostapd_drv_set_rtt_role_common(struct hostapd_data *hapd, int role,
 					   u32 wifi_param)
 {
-#ifndef CONFIG_IEEE80211BN
-	(void) hapd;
-	(void) role;
-	return -1;
-#else
 	int link_id = -1;
 
 	if (!hapd->driver || !hapd->driver->notify_iface_state)
@@ -2066,7 +2061,6 @@ static int hostapd_drv_set_rtt_role_common(struct hostapd_data *hapd, int role,
 		QCA_NL80211_VENDOR_SUBCMD_SET_WIFI_CONFIGURATION,
 		wifi_param,
 		(u32)role, link_id, hapd->conf->iface);
-#endif /* CONFIG_IEEE80211BN */
 }
 
 int hostapd_drv_set_rtt_responder_role(struct hostapd_data *hapd, int role)

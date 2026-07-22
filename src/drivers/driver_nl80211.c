@@ -15938,7 +15938,6 @@ static int nl80211_vendor_cmd_rule_config_notify(void *priv,
 }
 #endif /* CONFIG_IEEE80211AX */
 
-#ifdef CONFIG_IEEE80211BN
 static int nl80211_vendor_cmd_iface_enabled_notify(void *priv,
 						   unsigned int vendor_id,
 						   unsigned int subcmd,
@@ -16013,7 +16012,6 @@ fail:
 	nlmsg_free(msg);
 	return -ENOBUFS;
 }
-#endif /* CONFIG_IEEE80211BN */
 
 
 static int nl80211_vendor_cmd_if_offload_type(void *priv,  unsigned int vendor_id,
@@ -22041,9 +22039,7 @@ const struct wpa_driver_ops wpa_driver_nl80211_ops = {
 #ifdef CONFIG_IEEE80211AX
 	.rule_config_notify = nl80211_vendor_cmd_rule_config_notify,
 #endif /* CONFIG_IEEE80211AX */
-#ifdef CONFIG_IEEE80211BN
 	.notify_iface_state = nl80211_vendor_cmd_iface_enabled_notify,
-#endif /* CONFIG_IEEE80211BN */
 #ifdef CONFIG_QCN_EXTN
 	.set_muedca_mode = nl80211_set_muedca_mode,
 #endif /* CONFIG_QCN_EXTN */
