@@ -3807,7 +3807,7 @@ static void nl80211_link_removal_event(struct i802_bss *bss, struct nlattr **tb,
 		 * Verify the link received is not removed or stopped while
 		 * host sends the link removal started/completed event.
 		 */
-		if (link_id >= MAX_NUM_MLD_LINKS || !(bss->valid_links & BIT(link_id)) ||
+		if (!nl80211_link_valid(bss->valid_links, link_id) ||
 		    !(bss->active_links & BIT(link_id))) {
 			wpa_printf(MSG_DEBUG,
 				   "ignoring link removal event from link_id:%d", link_id);
