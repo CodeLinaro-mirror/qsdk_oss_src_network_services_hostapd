@@ -1340,7 +1340,16 @@ struct wpa_driver_auth_params {
 	 */
 	const u8 *ap_mld_addr;
 
+	/**
+	 * disable_vht - Disable VHT for this authentication
+	 */
+	int disable_vht;
 	struct wpa_smd_params smd;
+
+	/**
+	 * disable_he - Disable HE for this authentication
+	 */
+	int disable_he;
 
 	/**
 	 * sta_max_bw - Requested maximum station bandwidth in MHz
@@ -1348,6 +1357,16 @@ struct wpa_driver_auth_params {
 	 * 0 = not specified; valid values: 20, 40, 80, 160, 320.
 	 */
 	int sta_max_bw;
+	/**
+	 * disable_eht - Disable EHT for this authentication
+	 */
+	int disable_eht;
+
+	/**
+	 * disable_uhr - Disable UHR for this authentication
+	 */
+	int disable_uhr;
+
 };
 
 /**
@@ -2022,15 +2041,19 @@ struct wpa_driver_associate_params {
 	 */
 	int ccfs;
 
+#ifdef CONFIG_EHT_OVERRIDES
 	/**
 	 * disable_eht - Disable EHT for this connection
 	 */
 	int disable_eht;
+#endif /* CONFIG_EHT_OVERRIDES */
 
+#ifdef CONFIG_UHR_OVERRIDES
 	/**
 	 * disable_uhr - Disable UHR for this connection
 	 */
 	bool disable_uhr;
+#endif /* CONFIG_UHR_OVERRIDES */
 
 	/*
 	 * mld_params - MLD association parameters

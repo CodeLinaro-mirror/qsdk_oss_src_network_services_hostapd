@@ -4694,6 +4694,10 @@ static void nl80211_copy_auth_params(struct wpa_driver_nl80211_data *drv,
 	drv->auth_wep_tx_keyidx = params->wep_tx_keyidx;
 	drv->auth_local_state_change = params->local_state_change;
 	drv->auth_p2p = params->p2p;
+	drv->auth_disable_vht = params->disable_vht;
+	drv->auth_disable_he = params->disable_he;
+	drv->auth_disable_eht = params->disable_eht;
+	drv->auth_disable_uhr = params->disable_uhr;
 	drv->auth_sta_max_bw = params->sta_max_bw;
 
 	if (params->bssid)
@@ -5035,6 +5039,38 @@ retry:
 			goto fail;
 	}
 
+#ifdef CONFIG_VHT_OVERRIDES
+	if (params->disable_vht) {
+		wpa_printf(MSG_INFO, "  * VHT disabled");
+		if (nla_put_flag(msg, NL80211_ATTR_DISABLE_VHT))
+			goto fail;
+	}
+#endif /* CONFIG_VHT_OVERRIDES */
+
+#ifdef CONFIG_HE_OVERRIDES
+	if (params->disable_he) {
+		wpa_printf(MSG_INFO, "  * HE disabled");
+		if (nla_put_flag(msg, NL80211_ATTR_DISABLE_HE))
+			goto fail;
+	}
+#endif /* CONFIG_HE_OVERRIDES */
+
+#ifdef CONFIG_EHT_OVERRIDES
+	if (params->disable_eht) {
+		wpa_printf(MSG_INFO, "  * EHT disabled");
+		if (nla_put_flag(msg, NL80211_ATTR_DISABLE_EHT))
+			goto fail;
+	}
+#endif /* CONFIG_EHT_OVERRIDES */
+
+#ifdef CONFIG_UHR_OVERRIDES
+	if (params->disable_uhr) {
+		wpa_printf(MSG_INFO, "  * UHR disabled");
+		if (nla_put_flag(msg, NL80211_ATTR_DISABLE_UHR))
+			goto fail;
+	}
+#endif /* CONFIG_UHR_OVERRIDES */
+
 	ret = nl80211_put_bss_membership_selectors(drv, msg);
 	if (ret)
 		goto fail;
@@ -5156,6 +5192,10 @@ int wpa_driver_nl80211_authenticate_retry(struct wpa_driver_nl80211_data *drv)
 	params.wep_tx_keyidx = drv->auth_wep_tx_keyidx;
 	params.local_state_change = drv->auth_local_state_change;
 	params.p2p = drv->auth_p2p;
+	params.disable_vht = drv->auth_disable_vht;
+	params.disable_he = drv->auth_disable_he;
+	params.disable_eht = drv->auth_disable_eht;
+	params.disable_uhr = drv->auth_disable_uhr;
 	params.sta_max_bw = drv->auth_sta_max_bw;
 
 	if (!is_zero_ether_addr(drv->auth_bssid_))
@@ -9362,17 +9402,21 @@ static int nl80211_ht_vht_overrides(struct nl_msg *msg,
 	}
 #endif /* CONFIG_HE_OVERRIDES */
 
+#ifdef CONFIG_EHT_OVERRIDES
 	if (params->disable_eht) {
 		wpa_printf(MSG_DEBUG, "  * EHT disabled");
 		if (nla_put_flag(msg, NL80211_ATTR_DISABLE_EHT))
 			return -1;
 	}
+#endif /* CONFIG_EHT_OVERRIDES */
 
+#ifdef CONFIG_UHR_OVERRIDES
 	if (params->disable_uhr) {
 		wpa_printf(MSG_DEBUG, "  * UHR disabled");
 		if (nla_put_flag(msg, NL80211_ATTR_DISABLE_UHR))
 			return -1;
 	}
+#endif /* CONFIG_UHR_OVERRIDES */
 
 	return 0;
 }
@@ -9529,11 +9573,38 @@ static unsigned int num_bits_set(u32 val)
 }
 
 
+static bool nl80211_assoc_mlo_disabled(struct wpa_driver_associate_params *params)
+{
+#ifdef CONFIG_VHT_OVERRIDES
+	if (params->disable_vht)
+		return true;
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	if (params->disable_he)
+		return true;
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+	if (params->disable_eht)
+		return true;
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (params->disable_uhr)
+		return true;
+#endif /* CONFIG_UHR_OVERRIDES */
+
+	return false;
+}
+
+
 static int nl80211_connect_common(struct wpa_driver_nl80211_data *drv,
 				  struct wpa_driver_associate_params *params,
 				  struct nl_msg *msg)
 {
-	if (params->mld_params.mld_addr && params->mld_params.valid_links > 0) {
+	bool mlo = params->mld_params.mld_addr &&
+		params->mld_params.valid_links > 0 &&
+		!nl80211_assoc_mlo_disabled(params);
+
+	if (mlo) {
 		struct wpa_driver_mld_params *mld_params = &params->mld_params;
 		struct nlattr *links, *attr;
 		u8 link_id;
@@ -9589,7 +9660,7 @@ static int nl80211_connect_common(struct wpa_driver_nl80211_data *drv,
 	if (nla_put_flag(msg, NL80211_ATTR_IFACE_SOCKET_OWNER))
 		return -1;
 
-	if (params->bssid && !params->mld_params.mld_addr) {
+	if (params->bssid && !mlo) {
 		wpa_printf(MSG_DEBUG, "  * bssid=" MACSTR,
 			   MAC2STR(params->bssid));
 		if (nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN, params->bssid))
@@ -9605,7 +9676,7 @@ static int nl80211_connect_common(struct wpa_driver_nl80211_data *drv,
 	}
 
 	if (params->freq.freq) {
-		if (!params->mld_params.mld_addr) {
+		if (!mlo) {
 			wpa_printf(MSG_DEBUG, "  * freq=%d", params->freq.freq);
 			if (nla_put_u32(msg, NL80211_ATTR_WIPHY_FREQ,
 					params->freq.freq))

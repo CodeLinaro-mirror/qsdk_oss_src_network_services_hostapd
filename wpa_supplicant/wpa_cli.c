@@ -1920,8 +1920,12 @@ static const char *network_fields[] = {
 #ifdef CONFIG_HE_OVERRIDES
 	"disable_he",
 #endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
 	"disable_eht",
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
 	"disable_uhr",
+#endif /* CONFIG_UHR_OVERRIDES */
 	"uhr",
 	"ap_max_inactivity", "dtim_period", "beacon_int",
 #ifdef CONFIG_MACSEC

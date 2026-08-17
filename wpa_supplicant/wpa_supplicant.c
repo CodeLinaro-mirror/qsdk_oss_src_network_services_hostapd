@@ -4131,8 +4131,14 @@ static bool ibss_mesh_can_use_eht(struct wpa_supplicant *wpa_s,
 				  const struct hostapd_hw_modes *mode,
 				  int ieee80211_mode)
 {
+#ifdef CONFIG_EHT_OVERRIDES
 	if (ssid->disable_eht)
 		return false;
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (ssid->disable_uhr)
+		return false;
+#endif /* CONFIG_UHR_OVERRIDES */
 
 	switch(mode->mode) {
 	case HOSTAPD_MODE_IEEE80211G:
@@ -5129,6 +5135,18 @@ static u8 * wpas_populate_assoc_ies(
 
 		if (!(wpa_s->drv_flags & WPA_DRIVER_FLAGS_SME) &&
 		    (wpa_s->drv_flags2 & WPA_DRIVER_FLAGS2_MLO) &&
+#ifdef CONFIG_VHT_OVERRIDES
+		    !ssid->disable_vht &&
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+		    !ssid->disable_he &&
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+		    !ssid->disable_eht &&
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+		    !ssid->disable_uhr &&
+#endif /* CONFIG_UHR_OVERRIDES */
 		    !is_zero_ether_addr(bss->mld_addr))
 			addr = bss->mld_addr;
 
@@ -6317,8 +6335,12 @@ static void wpas_start_assoc_cb(struct wpa_radio_work *work, int deinit)
 #ifdef CONFIG_HE_OVERRIDES
 	wpa_supplicant_apply_he_overrides(wpa_s, ssid, &params);
 #endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
 	wpa_supplicant_apply_eht_overrides(wpa_s, ssid, &params);
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
 	wpa_supplicant_apply_uhr_overrides(wpa_s, ssid, &params);
+#endif /* CONFIG_UHR_OVERRIDES */
 
 #ifdef CONFIG_P2P
 	/*
@@ -8352,6 +8374,7 @@ void wpa_supplicant_apply_he_overrides(
 #endif /* CONFIG_HE_OVERRIDES */
 
 
+#ifdef CONFIG_EHT_OVERRIDES
 void wpa_supplicant_apply_eht_overrides(
 	struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid,
 	struct wpa_driver_associate_params *params)
@@ -8361,8 +8384,10 @@ void wpa_supplicant_apply_eht_overrides(
 
 	params->disable_eht = ssid->disable_eht;
 }
+#endif /* CONFIG_EHT_OVERRIDES */
 
 
+#ifdef CONFIG_UHR_OVERRIDES
 void wpa_supplicant_apply_uhr_overrides(
 	struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid,
 	struct wpa_driver_associate_params *params)
@@ -8372,6 +8397,7 @@ void wpa_supplicant_apply_uhr_overrides(
 
 	params->disable_uhr = ssid->disable_uhr;
 }
+#endif /* CONFIG_UHR_OVERRIDES */
 
 
 static int pcsc_reader_init(struct wpa_supplicant *wpa_s)

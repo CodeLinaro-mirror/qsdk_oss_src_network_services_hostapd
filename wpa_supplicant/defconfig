@@ -210,6 +210,12 @@ CONFIG_SMARTCARD=y
 # Support HE overrides
 #CONFIG_HE_OVERRIDES=y
 
+# Support EHT overrides
+#CONFIG_EHT_OVERRIDES=y
+
+# Support UHR overrides
+#CONFIG_UHR_OVERRIDES=y
+
 # Development testing
 #CONFIG_EAPOL_TEST=y
 

@@ -5662,6 +5662,31 @@ static int wpa_drv_get_mlo_info(struct wpa_supplicant *wpa_s)
 	struct driver_sta_mlo_info mlo;
 	int i;
 
+#ifdef CONFIG_VHT_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_vht) {
+		wpas_reset_mlo_info(wpa_s);
+		return 0;
+	}
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_he) {
+		wpas_reset_mlo_info(wpa_s);
+		return 0;
+	}
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_eht) {
+		wpas_reset_mlo_info(wpa_s);
+		return 0;
+	}
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_uhr) {
+		wpas_reset_mlo_info(wpa_s);
+		return 0;
+	}
+#endif /* CONFIG_UHR_OVERRIDES */
+
 	os_memset(&mlo, 0, sizeof(mlo));
 	if (wpas_drv_get_sta_mlo_info(wpa_s, &mlo)) {
 		wpa_dbg(wpa_s, MSG_ERROR, "Failed to get MLO link info");
@@ -5710,6 +5735,35 @@ static int wpa_sm_set_ml_info(struct wpa_supplicant *wpa_s)
 	struct driver_sta_mlo_info drv_mlo;
 	struct wpa_sm_mlo wpa_mlo;
 	int i;
+
+#ifdef CONFIG_VHT_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_vht) {
+		wpas_reset_mlo_info(wpa_s);
+		os_memset(&wpa_mlo, 0, sizeof(wpa_mlo));
+		return wpa_sm_set_mlo_params(wpa_s->wpa, &wpa_mlo);
+	}
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_he) {
+		wpas_reset_mlo_info(wpa_s);
+		os_memset(&wpa_mlo, 0, sizeof(wpa_mlo));
+		return wpa_sm_set_mlo_params(wpa_s->wpa, &wpa_mlo);
+	}
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_eht) {
+		wpas_reset_mlo_info(wpa_s);
+		os_memset(&wpa_mlo, 0, sizeof(wpa_mlo));
+		return wpa_sm_set_mlo_params(wpa_s->wpa, &wpa_mlo);
+	}
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (wpa_s->current_ssid && wpa_s->current_ssid->disable_uhr) {
+		wpas_reset_mlo_info(wpa_s);
+		os_memset(&wpa_mlo, 0, sizeof(wpa_mlo));
+		return wpa_sm_set_mlo_params(wpa_s->wpa, &wpa_mlo);
+	}
+#endif /* CONFIG_UHR_OVERRIDES */
 
 #ifdef RDK_ONEWIFI
 	/*

@@ -523,7 +523,7 @@ static int wpa_supplicant_mesh_init(struct wpa_supplicant *wpa_s,
 	}
 
 #ifdef CONFIG_IEEE80211BE
-	if (ssid->eht) {
+	if (wpa_s->mesh_eht_enabled) {
 		conf->punct_bitmap = ssid->punct_bitmap;
 		conf->bandwidth_device = freq->bandwidth_device;
 		conf->center_freq_device = freq->center_freq_device;

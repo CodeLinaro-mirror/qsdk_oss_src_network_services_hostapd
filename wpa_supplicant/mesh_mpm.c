@@ -806,11 +806,12 @@ static struct sta_info * mesh_mpm_add_peer(struct wpa_supplicant *wpa_s,
 	copy_sta_he_6ghz_capab(data, sta, elems->he_6ghz_band_cap);
 #endif /* CONFIG_IEEE80211AX */
 #ifdef CONFIG_IEEE80211BE
-	copy_sta_eht_capab(data, sta, IEEE80211_MODE_MESH,
-			   elems->he_capabilities,
-			   elems->he_capabilities_len,
-			   elems->eht_capabilities,
-			   elems->eht_capabilities_len);
+	if (wpa_s->mesh_eht_enabled)
+		copy_sta_eht_capab(data, sta, IEEE80211_MODE_MESH,
+				   elems->he_capabilities,
+				   elems->he_capabilities_len,
+				   elems->eht_capabilities,
+				   elems->eht_capabilities_len);
 #endif /*CONFIG_IEEE80211BE */
 #ifdef CONFIG_IEEE80211BN
 	copy_sta_uhr_capab(data, sta, IEEE80211_MODE_MESH,
@@ -838,14 +839,17 @@ static struct sta_info * mesh_mpm_add_peer(struct wpa_supplicant *wpa_s,
 	params.he_capab = sta->he_capab;
 	params.he_capab_len = sta->he_capab_len;
 	params.he_6ghz_capab = sta->he_6ghz_capab;
-	params.eht_capab = sta->eht_capab;
-	params.eht_capab_len = sta->eht_capab_len;
+	if (wpa_s->mesh_eht_enabled) {
+		params.eht_capab = sta->eht_capab;
+		params.eht_capab_len = sta->eht_capab_len;
+	}
 #ifdef CONFIG_IEEE80211BN
 	params.uhr_capab = sta->uhr_capab;
 	params.uhr_capab_len = sta->uhr_capab_len;
 #endif /* CONFIG_IEEE80211BN */
 #ifdef CONFIG_IEEE80211BE
-	if (elems->eht_operation && elems->eht_operation_len >= sizeof(*eht_oper_ie)) {
+	if (wpa_s->mesh_eht_enabled && elems->eht_operation &&
+	    elems->eht_operation_len >= sizeof(*eht_oper_ie)) {
 		u16 bw = 0;
 		u16 start_chan = 0;
 		u16 pri_chan = wpa_s->ifmsh->conf->channel;

@@ -2074,6 +2074,29 @@ u16 wpa_bss_get_usable_links(struct wpa_supplicant *wpa_s, struct wpa_bss *bss,
 	if (!bss->valid_links)
 		return 0;
 
+#ifdef CONFIG_VHT_OVERRIDES
+	if (ssid && ssid->disable_vht)
+		return 0;
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	if (ssid && ssid->disable_he)
+		return 0;
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+	if (ssid && ssid->disable_eht) {
+		wpa_dbg(wpa_s, MSG_DEBUG,
+			"MLD: Multi-Link disabled by network profile");
+		return 0;
+	}
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (ssid && ssid->disable_uhr) {
+		wpa_dbg(wpa_s, MSG_DEBUG,
+			"MLD: Multi-Link disabled by network profile");
+		return 0;
+	}
+#endif /* CONFIG_UHR_OVERRIDES */
+
 	os_get_reltime(&now);
 
 	rsne_type = -1;

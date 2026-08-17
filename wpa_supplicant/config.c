@@ -3239,8 +3239,12 @@ static const struct parse_data ssid_fields[] = {
 	{ INT(punct_bitmap) },
 	{ INT_RANGE(use_ru_puncture_dfs, 0, 1) },
 	{ INT(ccfs) },
+#ifdef CONFIG_EHT_OVERRIDES
 	{ INT_RANGE(disable_eht, 0, 1)},
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
 	{ INT_RANGE(disable_uhr, 0, 1)},
+#endif /* CONFIG_UHR_OVERRIDES */
 	{ INT_RANGE(enable_4addr_mode, 0, 1)},
 	{ INT_RANGE(extap_mode, 0, 1)},
 	{ INT_RANGE(extap_max_clients, 0, 512)},

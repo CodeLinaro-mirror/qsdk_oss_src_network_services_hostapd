@@ -1344,6 +1344,7 @@ struct wpa_ssid {
 	 */
 	enum sae_pwe sae_pwe;
 
+#ifdef CONFIG_EHT_OVERRIDES
 	/**
 	 * disable_eht - Disable EHT (IEEE 802.11be) for this network
 	 *
@@ -1351,6 +1352,7 @@ struct wpa_ssid {
 	 * to 1 to have it disabled.
 	 */
 	int disable_eht;
+#endif /* CONFIG_EHT_OVERRIDES */
 
 	/**
 	 * disable_40mhz_scan - Disable 40MHz coexistence scan for mesh
@@ -1382,6 +1384,7 @@ struct wpa_ssid {
 	 */
 	int ccfs;
 
+#ifdef CONFIG_UHR_OVERRIDES
 	/**
 	 * disable_uhr - Disable UHR (IEEE 802.11bn) for this network
 	 *
@@ -1389,6 +1392,7 @@ struct wpa_ssid {
 	 * to 1 to have it disabled.
 	 */
 	int disable_uhr;
+#endif /* CONFIG_UHR_OVERRIDES */
 
 	/**
 	 * enable_4addr_mode - Set 4addr mode after association

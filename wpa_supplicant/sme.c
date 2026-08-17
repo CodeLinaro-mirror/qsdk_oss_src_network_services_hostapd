@@ -1484,6 +1484,29 @@ static void wpas_sme_set_mlo_links(struct wpa_supplicant *wpa_s,
 	if (!(wpa_s->drv_flags2 & WPA_DRIVER_FLAGS2_MLO))
 		return;
 
+#ifdef CONFIG_VHT_OVERRIDES
+	if (ssid && ssid->disable_vht)
+		return;
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	if (ssid && ssid->disable_he)
+		return;
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+	if (ssid && ssid->disable_eht) {
+		wpa_printf(MSG_DEBUG,
+			   "MLD: Multi-Link disabled by network profile");
+		return;
+	}
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (ssid && ssid->disable_uhr) {
+		wpa_printf(MSG_DEBUG,
+			   "MLD: Multi-Link disabled by network profile");
+		return;
+	}
+#endif /* CONFIG_UHR_OVERRIDES */
+
 	usable_links = wpa_bss_get_usable_links(wpa_s, bss, ssid, missing_links);
 #ifdef RDK_ONEWIFI
 	/*
@@ -2048,6 +2071,18 @@ static void sme_send_authentication(struct wpa_supplicant *wpa_s,
 	params.ssid = bss->ssid;
 	params.ssid_len = bss->ssid_len;
 	params.p2p = ssid->p2p_group;
+#ifdef CONFIG_VHT_OVERRIDES
+	params.disable_vht = ssid->disable_vht;
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	params.disable_he = ssid->disable_he;
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+	params.disable_eht = ssid->disable_eht;
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	params.disable_uhr = ssid->disable_uhr;
+#endif /* CONFIG_UHR_OVERRIDES */
 	params.sta_max_bw = ssid->sta_max_bw;
 
 	if (wpa_s->sme.ssid_len != params.ssid_len ||
@@ -3325,8 +3360,28 @@ static int sme_handle_external_auth_start(struct wpa_supplicant *wpa_s,
 			break;
 		}
 	}
-	if (!ssid ||
-	    sme_external_auth_send_sae_commit(wpa_s, ext_auth->bssid,
+	if (!ssid)
+		return -1;
+#ifdef CONFIG_EHT_OVERRIDES
+	if (ssid->disable_eht && wpa_s->sme.ext_ml_auth) {
+		wpa_printf(MSG_DEBUG,
+			   "MLD: External authentication disabled by network profile");
+		return -1;
+	}
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+	if (ssid->disable_he && wpa_s->sme.ext_ml_auth)
+		return -1;
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_VHT_OVERRIDES
+	if (ssid->disable_vht && wpa_s->sme.ext_ml_auth)
+		return -1;
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+	if (ssid->disable_uhr && wpa_s->sme.ext_ml_auth)
+		return -1;
+#endif /* CONFIG_UHR_OVERRIDES */
+	if (sme_external_auth_send_sae_commit(wpa_s, ext_auth->bssid,
 					      ssid) < 0)
 		return -1;
 
@@ -6122,8 +6177,12 @@ mscs_fail:
 #ifdef CONFIG_HE_OVERRIDES
 	wpa_supplicant_apply_he_overrides(wpa_s, ssid, &params);
 #endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
 	wpa_supplicant_apply_eht_overrides(wpa_s, ssid, &params);
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
 	wpa_supplicant_apply_uhr_overrides(wpa_s, ssid, &params);
+#endif /* CONFIG_UHR_OVERRIDES */
 #ifdef CONFIG_IEEE80211R
 	if (auth_type == WLAN_AUTH_FT && wpa_s->sme.ft_ies &&
 	    get_ie(wpa_s->sme.ft_ies, wpa_s->sme.ft_ies_len,
@@ -6262,6 +6321,27 @@ mscs_fail:
 
 	if (wpa_s->valid_links) {
 		unsigned int i;
+		bool mlo_disabled = false;
+
+#ifdef CONFIG_VHT_OVERRIDES
+		mlo_disabled = mlo_disabled || params.disable_vht;
+#endif /* CONFIG_VHT_OVERRIDES */
+#ifdef CONFIG_HE_OVERRIDES
+		mlo_disabled = mlo_disabled || params.disable_he;
+#endif /* CONFIG_HE_OVERRIDES */
+#ifdef CONFIG_EHT_OVERRIDES
+		mlo_disabled = mlo_disabled || params.disable_eht;
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
+		mlo_disabled = mlo_disabled || params.disable_uhr;
+#endif /* CONFIG_UHR_OVERRIDES */
+
+		if (mlo_disabled) {
+			wpa_printf(MSG_DEBUG,
+				   "MLD: Multi-Link disabled by network profile");
+			wpas_reset_mlo_info(wpa_s);
+			goto skip_mlo;
+		}
 
 		wpa_printf(MSG_DEBUG,
 			   "MLD: In association. assoc_link_id=%u, valid_links=0x%x",
@@ -6294,6 +6374,7 @@ mscs_fail:
 		}
 	}
 
+skip_mlo:
 	if (wpa_drv_associate(wpa_s, &params) < 0) {
 		unsigned int n_failed_links = 0;
 		int i;

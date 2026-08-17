@@ -1070,8 +1070,12 @@ static void wpa_config_write_network(FILE *f, struct wpa_ssid *ssid,
 	INT(beacon_tx_mode);
 	INT(punct_bitmap);
 	INT(ccfs);
+#ifdef CONFIG_EHT_OVERRIDES
 	INT(disable_eht);
+#endif /* CONFIG_EHT_OVERRIDES */
+#ifdef CONFIG_UHR_OVERRIDES
 	INT(disable_uhr);
+#endif /* CONFIG_UHR_OVERRIDES */
 	INT(enable_4addr_mode);
 	INT(max_idle);
 	INT(disable_reconfig);
