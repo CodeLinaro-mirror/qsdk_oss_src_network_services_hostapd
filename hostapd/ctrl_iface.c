@@ -5041,6 +5041,208 @@ done:
 }
 
 
+
+static char * hostapd_ctrl_get_token(const char *cmd, const char *name)
+{
+	const char *pos, *end;
+	size_t name_len, len;
+	char *res;
+
+	name_len = os_strlen(name);
+	pos = cmd;
+	while (pos && *pos) {
+		while (*pos == ' ')
+			pos++;
+		if (os_strncmp(pos, name, name_len) == 0 &&
+		    pos[name_len] == '=') {
+			pos += name_len + 1;
+			end = os_strchr(pos, ' ');
+			if (!end)
+				end = pos + os_strlen(pos);
+			len = end - pos;
+			res = os_malloc(len + 1);
+			if (!res)
+				return NULL;
+			os_memcpy(res, pos, len);
+			res[len] = '\0';
+			return res;
+		}
+		pos = os_strchr(pos, ' ');
+	}
+
+	return NULL;
+}
+
+
+static int hostapd_ctrl_get_int(const char *cmd, const char *name, int def)
+{
+	char *token;
+	int val;
+
+	token = hostapd_ctrl_get_token(cmd, name);
+	if (!token)
+		return def;
+
+	val = atoi(token);
+	os_free(token);
+	return val;
+}
+
+
+static int hostapd_ctrl_get_int_required(const char *cmd, const char *name,
+						int *value)
+{
+	char *token, *end;
+	long parsed_value;
+
+	token = hostapd_ctrl_get_token(cmd, name);
+	if (!token)
+		return -1;
+
+	parsed_value = strtol(token, &end, 10);
+	if (token == end || *end != '\0' || parsed_value < INT_MIN ||
+	    parsed_value > INT_MAX) {
+		os_free(token);
+		return -1;
+	}
+
+	*value = parsed_value;
+	os_free(token);
+	return 0;
+}
+
+
+static int hostapd_ctrl_iface_test_afc_bhsta(struct hostapd_data *hapd,
+						     const char *cmd)
+{
+	struct hostapd_iface *iface;
+	char *state, *ifname;
+
+	if (!hapd || !hapd->iface)
+		return -1;
+
+	iface = hapd->iface;
+	if (os_strcmp(cmd, "clear") == 0) {
+		os_free(iface->test_bhsta_state);
+		iface->test_bhsta_state = NULL;
+		os_free(iface->test_bhsta_ifname);
+		iface->test_bhsta_ifname = NULL;
+		return 0;
+	}
+
+	state = hostapd_ctrl_get_token(cmd, "state");
+	if (!state)
+		return -1;
+	if (os_strcmp(state, "COMPLETED") != 0 &&
+	    os_strcmp(state, "DISCONNECTED") != 0) {
+		os_free(state);
+		return -1;
+	}
+	ifname = hostapd_ctrl_get_token(cmd, "ifname");
+
+	os_free(iface->test_bhsta_state);
+	iface->test_bhsta_state = state;
+	os_free(iface->test_bhsta_ifname);
+	iface->test_bhsta_ifname = ifname;
+
+	wpa_printf(MSG_INFO, "TESTING: AFC backhaul STA state=%s ifname=%s",
+		   iface->test_bhsta_state,
+		   iface->test_bhsta_ifname ? iface->test_bhsta_ifname : "NULL");
+	return 0;
+}
+
+
+static int hostapd_ctrl_iface_test_6ghz_power_mode_event(
+	struct hostapd_data *hapd, const char *cmd)
+{
+	union wpa_event_data data;
+	int mode, link_id;
+
+	if (!hapd)
+		return -1;
+
+	if (hostapd_ctrl_get_int_required(cmd, "mode", &mode) < 0 ||
+	    mode < NL80211_REG_AP_LPI || mode > NL80211_REG_AP_VLP)
+		return -1;
+
+	link_id = hostapd_ctrl_get_int(cmd, "link_id", NL80211_DRV_LINK_ID_NA);
+
+	if (os_strstr(cmd, "expected_mode="))
+		hapd->iface->power_mode_6ghz_before_change =
+			hostapd_ctrl_get_int(cmd, "expected_mode", -1);
+
+	os_memset(&data, 0, sizeof(data));
+	data.ap_6ghz_pwr_mode_event.pwr_mode = mode;
+	data.ap_6ghz_pwr_mode_event.link_id = link_id;
+	wpa_supplicant_event(hapd, EVENT_6GHZ_POWER_MODE_NOTIFY, &data);
+	return 0;
+}
+
+
+static int hostapd_ctrl_iface_test_afc_event(struct hostapd_data *hapd,
+						    const char *cmd)
+{
+	union wpa_event_data data;
+	struct afc_freq_obj freq_obj;
+	struct chan_eirp_obj chan_eirp;
+	struct afc_chan_obj chan_obj;
+	int hw_idx, status, server_status, req_id, exp_date, exp_time;
+	int freq_low, freq_high, psd, op_class, channel, eirp;
+
+	if (!hapd)
+		return -1;
+
+	if (hostapd_ctrl_get_int_required(cmd, "hw_idx", &hw_idx) < 0) {
+		return -1;
+	}
+
+	os_memset(&data, 0, sizeof(data));
+	data.afc_info.hw_idx = hw_idx;
+
+	if (hostapd_ctrl_get_int_required(cmd, "status", &status) < 0) {
+		return -1;
+	}
+	server_status = hostapd_ctrl_get_int(cmd, "server_status", status);
+	if (hostapd_ctrl_get_int_required(cmd, "req_id", &req_id) < 0)
+		return -1;
+	data.afc_info.afc_rsp_info.resp_id = req_id;
+	data.afc_info.afc_rsp_info.target_status_code = status;
+	data.afc_info.afc_rsp_info.serv_resp_code = server_status;
+
+	if (status == 0) {
+		if (hostapd_ctrl_get_int_required(cmd, "exp_date", &exp_date) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "exp_time", &exp_time) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "freq_low", &freq_low) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "freq_high", &freq_high) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "psd", &psd) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "op_class", &op_class) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "channel", &channel) < 0 ||
+		    hostapd_ctrl_get_int_required(cmd, "eirp", &eirp) < 0)
+			return -1;
+
+		data.afc_info.afc_rsp_info.avail_exp_time_d = exp_date;
+		data.afc_info.afc_rsp_info.avail_exp_time_t = exp_time;
+
+		freq_obj.low_freq = freq_low;
+		freq_obj.high_freq = freq_high;
+		freq_obj.max_psd = psd;
+		chan_eirp.cfi = channel;
+		chan_eirp.eirp_power = eirp;
+		chan_obj.global_opclass = op_class;
+		chan_obj.num_chans = 1;
+		chan_obj.chan_eirp_info = &chan_eirp;
+
+		data.afc_info.afc_rsp_info.num_freq_objs = 1;
+		data.afc_info.afc_rsp_info.num_chan_objs = 1;
+		data.afc_info.afc_rsp_info.afc_freq_info = &freq_obj;
+		data.afc_info.afc_rsp_info.afc_chan_info = &chan_obj;
+	}
+
+	wpa_supplicant_event(hapd, EVENT_AFC_POWER_UPDATE_COMPLETE_NOTIFY, &data);
+	return 0;
+}
+
+
 static int hostapd_ctrl_reset_pn(struct hostapd_data *hapd, const char *cmd)
 {
 	struct sta_info *sta;
@@ -12829,6 +13031,16 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 		reply_len = testing_get_fail_pattern(false, reply, reply_size);
 	} else if (os_strncmp(buf, "RESET_PN ", 9) == 0) {
 		if (hostapd_ctrl_reset_pn(hapd, buf + 9) < 0)
+			reply_len = -1;
+	} else if (os_strncmp(buf, "TEST_AFC_BHSTA ", 15) == 0) {
+		if (hostapd_ctrl_iface_test_afc_bhsta(hapd, buf + 15) < 0)
+			reply_len = -1;
+	} else if (os_strncmp(buf, "TEST_AFC_EVENT ", 15) == 0) {
+		if (hostapd_ctrl_iface_test_afc_event(hapd, buf + 15) < 0)
+			reply_len = -1;
+	} else if (os_strncmp(buf, "TEST_6GHZ_POWER_MODE_EVENT ", 27) == 0) {
+		if (hostapd_ctrl_iface_test_6ghz_power_mode_event(hapd,
+							     buf + 27) < 0)
 			reply_len = -1;
 #endif /* CONFIG_TESTING_OPTIONS */
 #if defined(CONFIG_QCN_EXTN) || defined(CONFIG_TESTING_OPTIONS)

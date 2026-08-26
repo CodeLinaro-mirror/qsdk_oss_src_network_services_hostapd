@@ -1625,6 +1625,12 @@ static void sta_track_deinit(struct hostapd_iface *iface)
 void hostapd_cleanup_iface_partial(struct hostapd_iface *iface)
 {
 	wpa_printf(MSG_DEBUG, "%s(%p)", __func__, iface);
+#ifdef CONFIG_TESTING_OPTIONS
+	os_free(iface->test_bhsta_state);
+	iface->test_bhsta_state = NULL;
+	os_free(iface->test_bhsta_ifname);
+	iface->test_bhsta_ifname = NULL;
+#endif /* CONFIG_TESTING_OPTIONS */
 	eloop_cancel_timeout(channel_list_update_timeout, iface, NULL);
 	hostapd_cancel_agile_cac_restart(iface);
 #ifdef NEED_AP_MLME
@@ -4319,11 +4325,38 @@ bool hostapd_iface_has_connected_backhaul_sta(struct hostapd_iface *iface)
 	if (!iface)
 		return false;
 
+#ifdef CONFIG_TESTING_OPTIONS
+	if (iface->test_bhsta_state)
+		return os_strcmp(iface->test_bhsta_state, "COMPLETED") == 0;
+#endif /* CONFIG_TESTING_OPTIONS */
+
 	if (!hostapd_is_backhaul_sta_conn(iface))
 		return false;
 
 	return true;
 }
+
+#ifdef CONFIG_TESTING_OPTIONS
+static int hostapd_test_set_bhsta_disconnected(struct hostapd_iface *iface)
+{
+	char *new_state;
+
+	if (!iface->test_bhsta_state ||
+	    os_strcmp(iface->test_bhsta_state, "DISCONNECTED") == 0)
+		return 0;
+
+	new_state = os_strdup("DISCONNECTED");
+	if (!new_state) {
+		wpa_printf(MSG_ERROR,
+			   "Failed to update test AFC backhaul STA state");
+		return -1;
+	}
+
+	os_free(iface->test_bhsta_state);
+	iface->test_bhsta_state = new_state;
+	return 0;
+}
+#endif /* CONFIG_TESTING_OPTIONS */
 
 int hostapd_disconnect_backhaul_sta(struct hostapd_iface *iface)
 {
@@ -4339,7 +4372,13 @@ int hostapd_disconnect_backhaul_sta(struct hostapd_iface *iface)
 		return -1;
 	}
 
-	ifname = hostapd_ubus_bhsta_ifname(iface);
+	ifname = NULL;
+#ifdef CONFIG_TESTING_OPTIONS
+	if (iface->test_bhsta_ifname)
+		ifname = os_strdup(iface->test_bhsta_ifname);
+#endif /* CONFIG_TESTING_OPTIONS */
+	if (!ifname)
+		ifname = hostapd_ubus_bhsta_ifname(iface);
 	if (!ifname) {
 		wpa_printf(MSG_ERROR,
 			   "Backhaul STA disconnect failed: missing ifname iface=%s",
@@ -4363,11 +4402,17 @@ int hostapd_disconnect_backhaul_sta(struct hostapd_iface *iface)
 			   "Backhaul STA disconnect failed: cannot open %s",
 			   ctrl_path);
 		free(ifname);
+#ifdef CONFIG_TESTING_OPTIONS
+		if (hostapd_test_set_bhsta_disconnected(iface) < 0)
+			return -1;
+		return 0;
+#endif /* CONFIG_TESTING_OPTIONS */
 		return -1;
 	}
 
 	reply_len = sizeof(reply) - 1;
-	ret = wpa_ctrl_request(ctrl, "DISCONNECT", 2, reply, &reply_len, NULL);
+	ret = wpa_ctrl_request(ctrl, "DISCONNECT", os_strlen("DISCONNECT"),
+			       reply, &reply_len, NULL);
 	wpa_ctrl_close(ctrl);
 	free(ifname);
 	if (ret < 0) {
@@ -4378,6 +4423,10 @@ int hostapd_disconnect_backhaul_sta(struct hostapd_iface *iface)
 		 */
 		wpa_printf(MSG_INFO,
 			   "Backhaul STA disconnect: control request timed out, STA likely already disconnecting");
+#ifdef CONFIG_TESTING_OPTIONS
+		if (hostapd_test_set_bhsta_disconnected(iface) < 0)
+			return -1;
+#endif /* CONFIG_TESTING_OPTIONS */
 		return 0;
 	}
 
@@ -4385,6 +4434,10 @@ int hostapd_disconnect_backhaul_sta(struct hostapd_iface *iface)
 	if (os_strncmp(reply, "FAIL", 4) == 0) {
 		wpa_printf(MSG_INFO,
 			   "Backhaul STA disconnect: supplicant rejected request, STA likely already disconnected");
+#ifdef CONFIG_TESTING_OPTIONS
+		if (hostapd_test_set_bhsta_disconnected(iface) < 0)
+			return -1;
+#endif /* CONFIG_TESTING_OPTIONS */
 		return 0;
 	}
 
@@ -4392,6 +4445,10 @@ int hostapd_disconnect_backhaul_sta(struct hostapd_iface *iface)
 		return ret;
 
 	wpa_printf(MSG_INFO, "Backhaul STA disconnect requested");
+#ifdef CONFIG_TESTING_OPTIONS
+	if (hostapd_test_set_bhsta_disconnected(iface) < 0)
+		return -1;
+#endif /* CONFIG_TESTING_OPTIONS */
 	return 0;
 }
 #endif
@@ -6325,7 +6382,6 @@ void hostapd_interface_deinit(struct hostapd_iface *iface)
 	wpa_printf(MSG_DEBUG, "%s(%p)", __func__, iface);
 	if (iface == NULL)
 		return;
-
 	hostapd_set_state(iface, HAPD_IFACE_DISABLED);
 
 	hostapd_cleanup_monitor_iface(iface);

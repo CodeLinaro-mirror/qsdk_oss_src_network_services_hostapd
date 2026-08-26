@@ -1172,6 +1172,13 @@ struct hostapd_iface {
 	 * CHANNEL_LIST_CHANGED.
 	 */
 	bool is_afc_repeater_power_sync_pending;
+
+#ifdef CONFIG_TESTING_OPTIONS
+	/* Test override for connected-repeater AFC recovery paths. */
+	char *test_bhsta_state;
+	char *test_bhsta_ifname;
+#endif /* CONFIG_TESTING_OPTIONS */
+
 	/* Cached PSD value for RNR */
 	s8 rnr_psd;
 
