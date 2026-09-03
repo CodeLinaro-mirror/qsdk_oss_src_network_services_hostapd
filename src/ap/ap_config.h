@@ -194,6 +194,8 @@ struct hostapd_ssid {
 
 
 #define VLAN_ID_WILDCARD -1
+/* static config-file entry */
+#define VLAN_DYNAMIC_STATIC 0
 
 struct hostapd_vlan {
 	struct hostapd_vlan *next;

@@ -227,6 +227,69 @@ bss_conf_rename_vlan(struct hostapd_data *hapd, struct hostapd_vlan *vlan,
 	return 0;
 }
 
+/*
+ * bss_config_has_only_dynamic_vlan_changes - Check if configs differ only in
+ * dynamic VLAN entries.
+ *
+ * When a DVLAN (NL80211_IFTYPE_AP_VLAN) interface is created for a newly
+ * associated client, vlan_newlink() calls br_addif() to add it to the VLAN
+ * bridge. This bridge membership change causes netifd to emit a ubus event,
+ * which triggers a bss.set_config() call. If the underlying BSS config is
+ * unchanged (only dynamic VLAN entries differ), we must NOT do a full BSS
+ * teardown — that would broadcast a deauth to all clients. Use
+ * bss_reload_vlans() instead, which handles VLAN-only changes safely.
+ *
+ * Returns true if the only differences between old and new config are dynamic
+ * VLAN entries (dynamic_vlan > 0), false if there are real config changes.
+ */
+static bool
+bss_config_has_only_dynamic_vlan_changes(struct hostapd_data *hapd,
+					 struct hostapd_bss_config *new_bss)
+{
+	struct hostapd_bss_config *old_bss = hapd->conf;
+	struct hostapd_vlan *v_old, *v_new;
+	int old_static = 0, new_static = 0;
+
+	/* Quick check: SSID must be identical */
+	if (old_bss->ssid.ssid_len != new_bss->ssid.ssid_len ||
+	    os_memcmp(old_bss->ssid.ssid, new_bss->ssid.ssid,
+		      old_bss->ssid.ssid_len) != 0)
+		return false;
+
+	/* Count static (non-dynamic) VLAN entries in old config */
+	for (v_old = old_bss->vlan; v_old; v_old = v_old->next) {
+		if (v_old->dynamic_vlan == VLAN_DYNAMIC_STATIC)
+			old_static++;
+	}
+
+	/* Count static VLAN entries in new config */
+	for (v_new = new_bss->vlan; v_new; v_new = v_new->next) {
+		if (v_new->dynamic_vlan == VLAN_DYNAMIC_STATIC)
+			new_static++;
+	}
+
+	/*
+	 * If the number of static VLAN entries differs, this is a real config
+	 * change — not just dynamic VLAN membership. Fall through to full
+	 * BSS reload.
+	 */
+	if (old_static != new_static)
+		return false;
+
+	/*
+	 * Verify each static entry in old config appears in new config with
+	 * the same vlan_id (wildcard counts as static here).
+	 */
+	for (v_old = old_bss->vlan; v_old; v_old = v_old->next) {
+		if (v_old->dynamic_vlan > VLAN_DYNAMIC_STATIC)
+			continue;
+		if (!bss_conf_find_vlan(new_bss, v_old->vlan_id))
+			return false;
+	}
+
+	return true;
+}
+
 static int
 bss_reload_vlans(struct hostapd_data *hapd, struct hostapd_bss_config *bss)
 {
@@ -330,6 +393,23 @@ uc_hostapd_bss_set_config(uc_vm_t *vm, size_t nargs)
 
 		swap_field(ssid.wpa_psk_file);
 		ret = bss_reload_vlans(hapd, bss);
+		goto done;
+	}
+
+	/*
+	 * If the new config differs from the running config only in dynamic
+	 * VLAN entries, take the lightweight reload path. A full BSS teardown
+	 * here would broadcast a deauth to all clients — this happens because
+	 * creating a DVLAN interface causes br_addif() which triggers netifd
+	 * to call set_config even though nothing in the BSS config changed.
+	 */
+	if (hapd->started &&
+	    bss_config_has_only_dynamic_vlan_changes(hapd, conf->bss[idx])) {
+		wpa_printf(MSG_DEBUG,
+			   "BSS %s: set_config triggered by dynamic VLAN "
+			   "interface event — skipping full BSS reload",
+			   hapd->conf->iface);
+		ret = bss_reload_vlans(hapd, conf->bss[idx]);
 		goto done;
 	}
 
