@@ -614,6 +614,9 @@ size_t hostapd_eid_uhr_params_update_len(struct hostapd_data *hapd,
 	const struct hostapd_bss_config *conf = hapd->conf;
 	size_t len;
 
+	if (hapd != hostapd_mbssid_get_tx_bss(hapd))
+		return 0;
+
 	if (!from_user && hapd->uhr_ecu.state == UHR_ECU_IDLE)
 		return 0;
 
@@ -643,6 +646,9 @@ u8 * hostapd_eid_uhr_params_update(struct hostapd_data *hapd, u8 *eid,
 	const struct hostapd_bss_config *conf = hapd->conf;
 	u8 *pos = eid;
 	u8 *length_pos;
+
+	if (hapd != hostapd_mbssid_get_tx_bss(hapd))
+		return eid;
 
 	if (!from_user && hapd->uhr_ecu.state == UHR_ECU_IDLE)
 		return eid;
@@ -900,6 +906,19 @@ int hostapd_send_uhr_params_critical_update(struct hostapd_data *hapd)
 	size_t elem_len;
 	u8 *elem, *elem_end;
 	int ret;
+
+	/*
+	 * IEEE 802.11bn D2.1 section 37.31.2.2: the AP corresponding to the
+	 * nontransmitted BSSID shall not initiate critical update
+	 * notifications
+	 */
+	if (hapd != hostapd_mbssid_get_tx_bss(hapd)) {
+		wpa_printf(MSG_DEBUG,
+			   "UPDATE_UHR_FEATURES [%s]: skipping critical update "
+			   "for nontransmitted BSSID",
+			    hapd->conf->iface);
+		return 0;
+	}
 
 	wpa_printf(MSG_DEBUG,
 		   "UPDATE_UHR_FEATURES [%s]: Initiating UHR enhanced critical update",
