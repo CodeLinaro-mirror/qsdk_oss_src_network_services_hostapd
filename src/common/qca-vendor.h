@@ -656,7 +656,9 @@ enum qca_radiotap_vendor_ids {
  *
  * @QCA_NL80211_VENDOR_SUBCMD_SPECTRAL_SCAN_GET_CAP_INFO: Get spectral
  *	scan system capabilities. The capabilities are specified
- *	by enum qca_wlan_vendor_attr_spectral_cap.
+ *	by enum qca_wlan_vendor_attr_spectral_cap. The optional
+ *	QCA_WLAN_VENDOR_ATTR_SPECTRAL_SCAN_GET_AGILE_CAP request flag
+ *	allows agile capabilities to be queried without an active vdev.
  *
  * @QCA_NL80211_VENDOR_SUBCMD_SPECTRAL_SCAN_GET_STATUS: Get the current
  *	status of spectral scan. The status values are specified
@@ -9743,6 +9745,11 @@ enum qca_wlan_vendor_attr_spectral_scan {
 	 * timeout value.
 	 */
 	QCA_WLAN_VENDOR_ATTR_SPECTRAL_SCAN_COMPLETION_TIMEOUT = 34,
+	/* Flag attribute to request agile spectral capabilities without
+	 * requiring an active vdev. Used with
+	 * QCA_NL80211_VENDOR_SUBCMD_SPECTRAL_SCAN_GET_CAP_INFO.
+	 */
+	QCA_WLAN_VENDOR_ATTR_SPECTRAL_SCAN_GET_AGILE_CAP = 35,
 
 	QCA_WLAN_VENDOR_ATTR_SPECTRAL_SCAN_CONFIG_AFTER_LAST,
 	QCA_WLAN_VENDOR_ATTR_SPECTRAL_SCAN_CONFIG_MAX =
