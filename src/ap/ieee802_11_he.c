@@ -23,6 +23,36 @@
 #include "wmm.h"
 #include "hostapd_log.h"
 
+#ifdef CONFIG_QCN_EXTN
+static u8 hostapd_max_cohosted_bssid_indicator(struct hostapd_data *hapd)
+{
+	unsigned int max_vaps, num_hws;
+	u8 max_bssid_ind = 0;
+
+	if (!hapd || !hapd->iface || hapd->iconf->mbssid)
+		return 0;
+
+	max_vaps = hapd->iface->mbssid_max_interfaces;
+	if (max_vaps) {
+		num_hws = hapd->iface->num_multi_hws ? hapd->iface->num_multi_hws : 1;
+		max_vaps = max_vaps / num_hws + !!(max_vaps % num_hws);
+	} else {
+		max_vaps = hapd->iface->num_bss;
+	}
+
+	if (max_vaps < 2)
+		return 0;
+
+	max_vaps--;
+	while (max_vaps > 0) {
+		max_bssid_ind++;
+		max_vaps >>= 1;
+	}
+
+	return max_bssid_ind;
+}
+#endif /* CONFIG_QCN_EXTN */
+
 static u8 ieee80211_he_ppet_size(u8 ppe_thres_hdr, const u8 *phy_cap_info)
 {
 	u8 sz = 0, ru;
@@ -486,9 +516,17 @@ u8 * hostapd_eid_he_operation(struct hostapd_data *hapd, u8 *eid)
 	u8 *pos = eid;
 	int oper_size = 6;
 	u32 params = 0;
+#ifdef CONFIG_QCN_EXTN
+	bool cohosted_bss_enabled = hapd->iface->is_cohosted_enabled;
+#endif /* CONFIG_QCN_EXTN */
 
 	if (!hapd->iface->current_mode)
 		return eid;
+
+#ifdef CONFIG_QCN_EXTN
+	if (cohosted_bss_enabled)
+		oper_size += HE_OPERATION_COHOSTED_BSSID_INDICATOR_LEN;
+#endif /* CONFIG_QCN_EXTN */
 
 	if (is_6ghz_op_class(hapd->iconf->op_class))
 		oper_size += 5;
@@ -528,9 +566,14 @@ u8 * hostapd_eid_he_operation(struct hostapd_data *hapd, u8 *eid)
 	oper->he_mcs_nss_set =
 		host_to_le16(hapd->iface->conf->he_op.he_basic_mcs_nss_set);
 
-	/* TODO: conditional MaxBSSID Indicator subfield */
-
 	pos += 6; /* skip the fixed part */
+
+#ifdef CONFIG_QCN_EXTN
+	if (cohosted_bss_enabled) {
+		params |= HE_OPERATION_COHOSTED_BSS;
+		*pos++ = hostapd_max_cohosted_bssid_indicator(hapd);
+	}
+#endif /* CONFIG_QCN_EXTN */
 
 	if (is_6ghz_op_class(hapd->iconf->op_class)) {
 		enum oper_chan_width oper_chwidth =

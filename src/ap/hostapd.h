@@ -974,6 +974,7 @@ struct hostapd_iface {
 #ifdef CONFIG_QCN_EXTN
 	/* Bitmask of used vendor BSSID indices (non-MBSSID) */
 	u32 vendor_bssid_used_mask;
+	bool is_cohosted_enabled;
 	u16 radar_bit_pattern_extn;
 #endif /* CONFIG_QCN_EXTN */
 

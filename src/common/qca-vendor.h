@@ -26841,6 +26841,9 @@ enum qca_wlan_vendor_attr_iface_reload {
  * the radio has multiple BSSID (MBSSID) enabled. This is required to generate
  * MAC addresses which adhere to MBSSID rules. This is required when MBSSID
  * grouping is not available or not configured.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_COHOSTED_BSS_IND_ENABLE: Flag attribute
+ * set in the response when co-hosted BSS indication is enabled on the radio.
  */
 enum qca_wlan_vendor_attr_mac_config {
 	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_RADIO_INDEX = 1,
@@ -26851,6 +26854,7 @@ enum qca_wlan_vendor_attr_mac_config {
 	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_MBSSID_GRP_ID,
 	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_MBSSID_GRP_SIZE,
 	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_MBSSID_ENABLED,
+	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_COHOSTED_BSS_IND_ENABLE,
 
 	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_AFTER_LAST,
 	QCA_WLAN_VENDOR_ATTR_MAC_CONFIG_MAX =
