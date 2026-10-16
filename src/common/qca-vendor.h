@@ -4520,6 +4520,12 @@ enum qca_wlan_vendor_attr_config {
 	 * Requires QCA_WLAN_VENDOR_ATTR_CONFIG_PEER_MAC in AP mode.
 	 */
 	QCA_WLAN_VENDOR_ATTR_CONFIG_QCN_NODE = 156,
+	/* u16 attribute indicating the peer's QCN board ID (PCI-style device ID,
+	 * little-endian).  Identifies the peer's Qualcomm chipset model.
+	 * 0 means unknown.  Requires QCA_WLAN_VENDOR_ATTR_CONFIG_PEER_MAC in
+	 * AP mode.
+	 */
+	QCA_WLAN_VENDOR_ATTR_CONFIG_QCN_BOARD_ID = 161,
 
 	/* keep last */
 	QCA_WLAN_VENDOR_ATTR_CONFIG_AFTER_LAST,
