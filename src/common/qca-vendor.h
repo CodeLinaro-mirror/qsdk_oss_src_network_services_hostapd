@@ -2062,6 +2062,7 @@ enum qca_nl80211_vendor_subcmds {
 	QCA_NL80211_VENDOR_SUBCMD_WNM = 551,
 	QCA_NL80211_VENDOR_SUBCMD_GET_IPA_DEBUG_INFO = 550,
 	QCA_NL80211_VENDOR_SUBCMD_BAND_CHANNEL_FILTER = 552,
+	QCA_NL80211_VENDOR_SUBCMD_QCN_BOARD_ID_SUPP = 553,
 };
 
 /* Attributes for the 6 GHz power-mode vendor command and completion event. */
