@@ -27133,6 +27133,12 @@ enum ath_cfg_param_radio {
 	ACFG_PARAM_RADIO_RXCHAINMASK	      = 2   | ATH_PARAM_MASK,
 	PARAM_RADIO_TXCHAINSOFT               = 361 | ATH_PARAM_MASK,
 	ACFG_PARAM_RADIO_SCAN_BLANKING_MODE   = 525 | ATH_PARAM_MASK,
+	/* RTT responder role bitmask for scan radio (cfg80211tool path).
+	 * bit0=11mc, bit1=11az-NTB, bit2=11az-TB; 0 disables all roles.
+	 * Mirrors QCA_WLAN_VENDOR_WIFI_PARAM_RTT_RESPONDER_ROLE for AP vifs
+	 * not managed by hostapd (e.g. scan radio).
+	 */
+	ACFG_PARAM_RADIO_RTT_RESPONDER_ROLE   = 545 | ATH_PARAM_MASK,
 };
 
 /* ME List Types */
