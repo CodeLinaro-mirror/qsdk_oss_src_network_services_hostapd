@@ -1474,7 +1474,10 @@ dfs_find_bw_reduced_channel(struct hostapd_iface *iface,
 	int n_chans, n_chans1;
 	int first_chan_idx;
 	u8 saved_seg0_idx;
-	u8 temp_seg0_idx, temp_seg1_idx;
+	u8 temp_seg0_idx;
+	int target_bw_mhz;
+	int sec_tmp;
+	enum oper_chan_width oper_width_tmp;
 
 	*secondary_channel = iface->conf->secondary_channel;
 	wpa_printf(MSG_DEBUG, "DFS: Trying bandwidth reduction");
@@ -1546,16 +1549,21 @@ dfs_find_bw_reduced_channel(struct hostapd_iface *iface,
 							   oper_chwidth);
 		n_chans = dfs_get_used_n_chans(iface, &n_chans1, target_chwidth);
 
-		/* Temporarily set target BW and recompute seg0_idx so that
-		 * dfs_get_start_chan_idx returns the correct first channel.
+		/* Use dfs_compute_chan_params to get the correct center frequency
+		 * for the target BW block containing our primary channel.
 		 */
 		temp_seg0_idx = 0;
-		temp_seg1_idx = 0;
-		dfs_adjust_center_freq(iface, chan,
-				       *secondary_channel, -1,
-				       target_chwidth,
-				       &temp_seg0_idx,
-				       &temp_seg1_idx);
+		target_bw_mhz = dfs_convert_chwidth_to_mhz(target_chwidth, 0);
+		if (dfs_compute_chan_params(channel, target_bw_mhz,
+					   &oper_width_tmp, &temp_seg0_idx,
+					   &sec_tmp) < 0) {
+			target_chwidth = dfs_get_next_lower_chwidth(target_chwidth);
+			if (target_chwidth < 0)
+				break;
+
+			continue;
+		}
+
 		hostapd_set_oper_centr_freq_seg0_idx(iface->conf, temp_seg0_idx);
 
 		first_chan_idx = dfs_get_start_chan_idx(iface, &seg1_start,
@@ -1569,8 +1577,9 @@ dfs_find_bw_reduced_channel(struct hostapd_iface *iface,
 
 		if (dfs_chan_range_available(mode, first_chan_idx,
 					     n_chans, DFS_AVAILABLE)) {
+			*secondary_channel = sec_tmp;
 			*oper_centr_freq_seg0_idx = temp_seg0_idx;
-			*oper_centr_freq_seg1_idx = temp_seg1_idx;
+			*oper_centr_freq_seg1_idx = 0;
 
 			*oper_chwidth = target_chwidth;
 			wpa_printf(MSG_INFO,
