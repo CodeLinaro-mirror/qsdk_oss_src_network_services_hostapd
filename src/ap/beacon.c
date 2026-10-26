@@ -3781,7 +3781,6 @@ int ieee802_11_build_ap_params(struct hostapd_data *hapd,
 #ifdef CONFIG_IEEE80211BN
 	if (hostapd_is_uhr_enabled(hapd)) {
 		tail_len += 3 + sizeof(struct ieee80211_uhr_operation);
-		tail_len += hostapd_eid_tx_power_indication_len();
 	}
 #endif /* CONFIG_IEEE80211BN */
 #ifdef RDK_ONEWIFI
@@ -4089,7 +4088,6 @@ int ieee802_11_build_ap_params(struct hostapd_data *hapd,
 			os_free(params->uhr_cap);
 			params->uhr_cap = NULL;
 		}
-		tailpos = hostapd_eid_tx_power_indication(hapd, tailpos);
 	}
 #endif /* CONFIG_IEEE80211BN */
 	tailpos = hostapd_eid_security_profile(hapd, tailpos);
