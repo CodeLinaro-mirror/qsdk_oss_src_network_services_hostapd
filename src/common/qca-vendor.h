@@ -24716,6 +24716,12 @@ enum qca_wlan_vendor_attr_beacon_miss_stat {
  *             QCA_WLAN_VENDOR_ATTR_DCS_INTERFERENCE_DETECTION_WINDOW
  *             QCA_WLAN_VENDOR_ATTR_DCS_COCHANNEL_INTERFERENCE_THRESHOLD
  *             QCA_WLAN_VENDOR_ATTR_DCS_MAX_CU
+ *             QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD
+ *             QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU_IDLE_BELOW
+ *             QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU_IDLE_BELOW
+ *             QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU_IDLE_ABOVE
+ *             QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU_IDLE_ABOVE
+ *
  *     1: SET – Update the DCS configuration.
  *        Userspaxce must provide QCA_WLAN_VENDOR_ATTR_DCS_CMD_TYPE.
  *        QCA_WLAN_VENDOR_ATTR_DCS_LINK_ID is also required in multi-link AP
@@ -24762,11 +24768,24 @@ enum qca_wlan_vendor_attr_beacon_miss_stat {
  * @QCA_WLAN_VENDOR_ATTR_DCS_INTERFERENCE_BITMAP: 32-bit unsigned value to
  * set/get the interference bitmap.
  *
- * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU: 8-bit unsigned value to set/get
- * the channel utilization threshold for enabling NPCA on OBSS interference.
+ * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD: 8-bit unsigned value to
+ * set/get the channel utilization threshold used by NPCA to determine whether
+ * the channel is idle.
+ * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU_IDLE_BELOW: 8-bit unsigned value
+ * to set/get the OBSS channel utilization threshold for enabling NPCA when
+ * channel utilization is below QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD.
  *
- * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU: 8-bit unsigned value to set/get
- * the channel utilization threshold for disabling NPCA on OBSS interference.
+ * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU_IDLE_BELOW: 8-bit unsigned value
+ * to set/get the OBSS channel utilization threshold for disabling NPCA when
+ * channel utilization is below QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU_IDLE_ABOVE: 8-bit unsigned value
+ * to set/get the OBSS channel utilization threshold for enabling NPCA when
+ * channel utilization is above QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU_IDLE_ABOVE: 8-bit unsigned value
+ * to set/get the OBSS channel utilization threshold for disabling NPCA when
+ * channel utilization is above QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD.
  */
 enum qca_wlan_vendor_attr_dcs {
 	QCA_WLAN_VENDOR_ATTR_DCS_INVALID = 0,
@@ -24782,8 +24801,11 @@ enum qca_wlan_vendor_attr_dcs {
 	QCA_WLAN_VENDOR_ATTR_DCS_COCHANNEL_INTERFERENCE_THRESHOLD = 10,
 	QCA_WLAN_VENDOR_ATTR_DCS_MAX_CU = 11,
 	QCA_WLAN_VENDOR_ATTR_DCS_INTERFERENCE_BITMAP = 12,
-	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU = 13,
-	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU = 14,
+	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_IDLE_CU_THRESHOLD = 13,
+	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU_IDLE_BELOW = 14,
+	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU_IDLE_BELOW = 15,
+	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_ON_OBSS_CU_IDLE_ABOVE = 16,
+	QCA_WLAN_VENDOR_ATTR_DCS_NPCA_OFF_OBSS_CU_IDLE_ABOVE = 17,
 
 	/* keep last */
 	QCA_WLAN_VENDOR_ATTR_DCS_AFTER_LAST,
