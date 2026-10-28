@@ -11302,6 +11302,16 @@ static int get_sta_info_handler(struct nl_msg *msg, void *arg)
 		data->min_rssi = (s8) nla_get_s8(
 				vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MIN_RSSI]);
 
+	if (vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MGMT_SNR]) {
+		data->mgmt_snr = nla_get_u8(
+			vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MGMT_SNR]);
+	}
+
+	if (vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_DATA_SNR]) {
+		data->data_snr = nla_get_u8(
+			vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_DATA_SNR]);
+	}
+
 	if (vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_PS_STATE])
 		data->ps_state = nla_get_u8(vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_PS_STATE]);
 
