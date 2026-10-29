@@ -2255,6 +2255,23 @@ fail:
 #endif /* CONFIG_IEEE80211BN */
 
 
+static bool is_link_reconfig_action(const struct ieee80211_mgmt *mgmt,
+				    size_t len)
+{
+	if (len < 24 + 2)
+		return false;
+	if (mgmt->u.action.category == WLAN_ACTION_PROTECTED_EHT &&
+	    mgmt->u.action.u.link_reconf_req.action ==
+	    WLAN_PROT_EHT_LINK_RECONFIG_REQUEST)
+		return true;
+	if (mgmt->u.action.category == WLAN_ACTION_PROTECTED_UHR &&
+	    mgmt->u.action.u.uhr_link_reconf_req.action ==
+	    WLAN_PROT_UHR_LINK_RECONFIG_REQUEST)
+		return true;
+	return false;
+}
+
+
 static void mlme_event_mgmt(struct i802_bss *bss, struct nlattr *freq,
 			    struct nlattr *bitrate, struct nlattr *sig,
 			    const u8 *frame, size_t len, struct nlattr *rx_cu_param,
@@ -2303,8 +2320,11 @@ static void mlme_event_mgmt(struct i802_bss *bss, struct nlattr *freq,
 	event.rx_mgmt.frame_len = len;
 	event.rx_mgmt.ssi_signal = ssi_signal;
 	event.rx_mgmt.drv_priv = bss;
-	if (rx_cu_param && ((stype == WLAN_FC_STYPE_PROBE_REQ) || (stype == WLAN_FC_STYPE_ASSOC_REQ)
-		|| (stype == WLAN_FC_STYPE_REASSOC_REQ)))
+	if (rx_cu_param && ((stype == WLAN_FC_STYPE_PROBE_REQ) ||
+			    (stype == WLAN_FC_STYPE_ASSOC_REQ) ||
+			    (stype == WLAN_FC_STYPE_REASSOC_REQ) ||
+			    (stype == WLAN_FC_STYPE_ACTION &&
+			     is_link_reconfig_action(mgmt, len))))
 		mlme_event_mgmt_critical_update(bss, rx_cu_param);
 	if (link_removal_param &&
 	    (stype == WLAN_FC_STYPE_PROBE_REQ ||
