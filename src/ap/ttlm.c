@@ -1524,6 +1524,9 @@ void hostapd_handle_ttlm_req(struct hostapd_data *hapd, struct sta_info *sta,
 int hostapd_ttlm_resp_tx_status(struct hostapd_data *hapd, struct sta_info *sta,
 				int ok)
 {
+	struct hostapd_data *lhapd;
+	struct sta_info *lsta;
+	struct ttlm_ongoing_negotiation_info *ongoing_ttlm;
 	int ret = 0;
 	enum ttlm_resp_type status;
 
@@ -1540,6 +1543,19 @@ int hostapd_ttlm_resp_tx_status(struct hostapd_data *hapd, struct sta_info *sta,
 		ret = hostapd_apply_ttlm_mapping_to_driver(hapd, sta);
 		if (ret)
 			wpa_printf(MSG_ERROR, "Failed to send ttlm params to driver");
+	}
+
+	if (ok && (status == TTLM_RESP_TYPE_PREFERRED_TID_TO_LINK_MAPPING ||
+		   status == TTLM_RESP_TYPE_DENIED_TID_TO_LINK_MAPPING)) {
+		for_each_mld_link(lhapd, hapd) {
+			lsta = ap_get_sta(lhapd, sta->addr);
+			if (!lsta || !lsta->mld_info.mld_sta)
+				continue;
+
+			ongoing_ttlm =
+				&lsta->mld_info.tid_map_info.ttlm_ongoing_negotiation_info;
+			ongoing_ttlm->ttlm_resp_type = TTLM_RESP_TYPE_SUCCESS;
+		}
 	}
 
 	return ret;
