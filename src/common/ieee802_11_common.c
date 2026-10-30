@@ -1699,14 +1699,11 @@ int hostapd_config_tx_queue(struct hostapd_tx_queue_params tx_queue[],
 			return -1;
 		}
 		queue->acm = v;
-	} else if (os_strcmp(pos, "noack") == 0) {
-		v = atoi(val);
-		if (v < 0 || v > 1) {
-			wpa_printf(MSG_ERROR, "Invalid NoACK value %d", v);
+	} else {
+		if (os_strcmp(pos, "noack") == 0) {
+			wpa_printf(MSG_INFO, "DEPRECATED: '%s' not used", name);
 			return -1;
 		}
-		queue->noack = v;
-	} else {
 		wpa_printf(MSG_ERROR, "Unknown queue field '%s'", pos);
 		return -1;
 	}

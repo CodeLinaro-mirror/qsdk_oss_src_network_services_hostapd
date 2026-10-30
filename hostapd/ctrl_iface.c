@@ -3345,9 +3345,12 @@ static int hostapd_get_tx_queue_params(struct hostapd_data *hapd, char *cmd,
 		v = queue->burst;
 	} else if (os_strcmp(pos, "acm") == 0) {
 		v = queue->acm;
-	} else if (os_strcmp(pos, "noack") == 0) {
-		v = queue->noack;
 	} else {
+		if (os_strcmp(pos, "noack") == 0) {
+			wpa_printf(MSG_INFO, "DEPRECATED: 'tx_queue_%s_noack' not used",
+				   cmd + 9);
+			return -1;
+		}
 		wpa_printf(MSG_ERROR, "Unknown tx_queue_ param '%s'", pos);
 		return -1;
 	}
