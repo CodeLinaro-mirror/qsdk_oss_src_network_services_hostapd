@@ -885,6 +885,7 @@ uc_hostapd_iface_stop(uc_vm_t *vm, size_t nargs)
 	atf_bh_join_leave_update(iface, false);
 
 #ifdef CONFIG_QCN_EXTN
+	hostapd_rcsa_handle_csa_timeout(iface);
 	if (iface->conf->conf_extn.ind_rptr && !rpt_max_phy_override)
 		return NULL;
 #endif
