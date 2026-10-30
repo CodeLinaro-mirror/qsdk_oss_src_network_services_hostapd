@@ -28601,6 +28601,7 @@ enum qca_vendor_wlan_telemetry_event_attr {
 	QCA_VENDOR_ATTR_WLAN_TELEMETRY_IFNAME_EVENT,
 	QCA_VENDOR_ATTR_WLAN_TELEMETRY_TOTAL_EVENTS,
 	QCA_VENDOR_ATTR_WLAN_TELEMETRY_PEER_IS_MLO_EVENT,
+	QCA_VENDOR_ATTR_WLAN_TELEMETRY_REO_QUEUE_STATS_EVENT,
 
 	QCA_VENDOR_ATTR_WLAN_TELEMETRY_EVENT_AFTER_LAST,
 	QCA_VENDOR_ATTR_WLAN_TELEMETRY_EVENT_MAX =
@@ -28621,6 +28622,7 @@ enum qca_vendor_wlan_telemetry_feat_attr {
 	QCA_VENDOR_ATTR_WLAN_FEAT_TX_MON_STATS,
 	QCA_VENDOR_ATTR_WLAN_FEAT_MAC80211,
 	QCA_VENDOR_ATTR_WLAN_FEAT_EXT_RATE_LINK,
+	QCA_VENDOR_ATTR_WLAN_FEAT_REO_QUEUE_STATS,
 
 	QCA_VENDOR_ATTR_WLAN_FEAT_AFTER_LAST,
 	QCA_VENDOR_ATTR_WLAN_FEAT_MAX =
@@ -31730,6 +31732,205 @@ enum qca_wlan_vendor_attr_band_channel_filter {
 	QCA_WLAN_VENDOR_ATTR_BAND_CHANNEL_FILTER_AFTER_LAST,
 	QCA_WLAN_VENDOR_ATTR_BAND_CHANNEL_FILTER_MAX =
 		QCA_WLAN_VENDOR_ATTR_BAND_CHANNEL_FILTER_AFTER_LAST - 1,
+};
+
+/**
+ * enum qca_vendor_wlan_telemetry_reo_queue_stats_attr - Attributes for
+ * REO (Reorder) queue statistics per TID, reported under
+ * QCA_VENDOR_ATTR_WLAN_TELEMETRY_REO_QUEUE_STATS_EVENT.
+ *
+ * These attributes carry the hardware REO reorder-queue state snapshot
+ * for a single TID of a peer, as returned by the HAL via
+ * HAL_REO_CMD_GET_QUEUE_STATS command.
+ *
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_TID: u8. TID val this entry describes.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_SSN: u16. Starting Sequence Number of
+ *   the reorder queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_CURR_IDX: u16. Current index in the
+ *   reorder buffer.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_LAST_RX_ENQUEUE_TS: u32. Timestamp of
+ *   the last MPDU enqueued into the REO queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_LAST_RX_DEQUEUE_TS: u32. Timestamp of
+ *   the last MPDU dequeued from the REO queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_CURR_MPDU_CNT: u32. Current number of
+ *   MPDUs held in the reorder queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_CURR_MSDU_CNT: u32. Current number of
+ *   MSDUs held in the reorder queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_FWD_TIMEOUT_CNT: u32. Number of MPDUs
+ *   forwarded due to timeout.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_FWD_BAR_CNT: u16. Number of MPDUs
+ *   forwarded due to BAR reception.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_DUP_CNT: u16. Number of duplicate
+ *   MPDUs detected.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_FRAMES_IN_ORDER_CNT: u32. Number of
+ *   frames received in order.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_BAR_RX_CNT: u32. Number of BAR frames
+ *   received.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_NUM_MPDU_PROCESSED: u32. Total number
+ *   of MPDUs processed by the REO queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_NUM_MSDU_PROCESSED: u32. Total number
+ *   of MSDUs processed by the REO queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_TOTAL_BYTES_PROCESSED: u32. Total bytes
+ *   processed by the REO queue.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_LATE_RX_MPDU_CNT: u32. Number of MPDUs
+ *   received late (outside the reorder window).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_WIN_2K_JUMP_CNT: u32. Number of 2K
+ *   window jump events.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_REORDER_HOLE_CNT: u32. Number of holes
+ *   detected in the reorder buffer.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_PN_31_0: u32. PN (Packet Number)
+ *   bits [31:0].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_PN_47_32: u16. PN bits [47:32].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_PN_127_48_INFO: u8. PN bits [127:48]
+ *   info byte.
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_31_0: u32. RX reorder bitmap
+ *   bits [31:0].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_63_32: u32. RX reorder bitmap
+ *   bits [63:32].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_95_64: u32. RX reorder bitmap
+ *   bits [95:64].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_127_96: u32. RX reorder bitmap
+ *   bits [127:96].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_159_128: u32. RX reorder bitmap
+ *   bits [159:128].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_191_160: u32. RX reorder bitmap
+ *   bits [191:160].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_223_192: u32. RX reorder bitmap
+ *   bits [223:192].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_255_224: u32. RX reorder bitmap
+ *   bits [255:224].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_287_256: u32. RX reorder bitmap
+ *   bits [287:256].
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_319_288: u32. RX reorder bitmap
+ *   bits [319:288]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_351_320: u32. RX reorder bitmap
+ *   bits [351:320]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_383_352: u32. RX reorder bitmap
+ *   bits [383:352]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_415_384: u32. RX reorder bitmap
+ *   bits [415:384]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_447_416: u32. RX reorder bitmap
+ *   bits [447:416]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_479_448: u32. RX reorder bitmap
+ *   bits [479:448]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_511_480: u32. RX reorder bitmap
+ *   bits [511:480]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_543_512: u32. RX reorder bitmap
+ *   bits [543:512]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_575_544: u32. RX reorder bitmap
+ *   bits [575:544]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_607_576: u32. RX reorder bitmap
+ *   bits [607:576]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_639_608: u32. RX reorder bitmap
+ *   bits [639:608]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_671_640: u32. RX reorder bitmap
+ *   bits [671:640]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_703_672: u32. RX reorder bitmap
+ *   bits [703:672]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_735_704: u32. RX reorder bitmap
+ *   bits [735:704]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_767_736: u32. RX reorder bitmap
+ *   bits [767:736]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_799_768: u32. RX reorder bitmap
+ *   bits [799:768]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_831_800: u32. RX reorder bitmap
+ *   bits [831:800]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_863_832: u32. RX reorder bitmap
+ *   bits [863:832]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_895_864: u32. RX reorder bitmap
+ *   bits [895:864]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_927_896: u32. RX reorder bitmap
+ *   bits [927:896]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_959_928: u32. RX reorder bitmap
+ *   bits [959:928]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_991_960: u32. RX reorder bitmap
+ *   bits [991:960]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ * @QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_1023_992: u32. RX reorder bitmap
+ *   bits [1023:992]. Present only when the REO queue has a 1024-entry
+ *   BlockAck window (to_follow_1k=1 in the first GET_QUEUE_STATS response).
+ */
+enum qca_vendor_wlan_telemetry_reo_queue_stats_attr {
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_INVALID = 0,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_TID = 1,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_SSN,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_CURR_IDX,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_LAST_RX_ENQUEUE_TS,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_LAST_RX_DEQUEUE_TS,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_CURR_MPDU_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_CURR_MSDU_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_FWD_TIMEOUT_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_FWD_BAR_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_DUP_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_FRAMES_IN_ORDER_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_BAR_RX_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_NUM_MPDU_PROCESSED,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_NUM_MSDU_PROCESSED,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_TOTAL_BYTES_PROCESSED,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_LATE_RX_MPDU_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_WIN_2K_JUMP_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_REORDER_HOLE_CNT,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_PN_31_0,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_PN_47_32,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_PN_127_48_INFO,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_31_0,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_63_32,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_95_64,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_127_96,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_159_128,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_191_160,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_223_192,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_255_224,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_287_256,
+
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_319_288,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_351_320,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_383_352,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_415_384,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_447_416,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_479_448,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_511_480,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_543_512,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_575_544,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_607_576,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_639_608,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_671_640,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_703_672,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_735_704,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_767_736,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_799_768,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_831_800,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_863_832,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_895_864,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_927_896,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_959_928,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_991_960,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_RX_BITMAP_1023_992,
+
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_AFTER_LAST,
+	QCA_VENDOR_ATTR_REO_QUEUE_STATS_MAX =
+		QCA_VENDOR_ATTR_REO_QUEUE_STATS_AFTER_LAST - 1,
 };
 
 #endif /* QCA_VENDOR_H */
