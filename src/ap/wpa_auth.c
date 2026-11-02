@@ -54,7 +54,9 @@ static int wpa_verify_key_mic(int akmp, size_t pmk_len, struct wpa_ptk *PTK,
 static int wpa_aead_decrypt(struct wpa_state_machine *sm, struct wpa_ptk *ptk,
 			    u8 *buf, size_t buf_len, u16 *_key_data_len);
 static struct wpabuf * fils_prepare_plainbuf(struct wpa_state_machine *sm,
-					     const struct wpabuf *hlp);
+					     const struct wpabuf *hlp,
+					     const u8 *extra_elems,
+					     size_t extra_elems_len);
 #endif /* CONFIG_FILS */
 static void wpa_sm_call_step(void *eloop_ctx, void *timeout_ctx);
 static void wpa_group_sm_step(struct wpa_authenticator *wpa_auth,
@@ -3664,7 +3666,8 @@ int fils_decrypt_assoc(struct wpa_state_machine *sm, const u8 *fils_session,
 
 int fils_encrypt_assoc(struct wpa_state_machine *sm, u8 *buf,
 		       size_t current_len, size_t max_len,
-		       const struct wpabuf *hlp)
+		       const struct wpabuf *hlp,
+		       const u8 *extra_elems, size_t extra_elems_len)
 {
 	u8 *end = buf + max_len;
 	u8 *pos = buf + current_len;
@@ -3705,7 +3708,7 @@ int fils_encrypt_assoc(struct wpa_state_machine *sm, u8 *buf,
 	aad_len[4] = pos - aad[4];
 
 	/* The following elements will be encrypted with AES-SIV */
-	plain = fils_prepare_plainbuf(sm, hlp);
+	plain = fils_prepare_plainbuf(sm, hlp, extra_elems, extra_elems_len);
 	if (!plain) {
 		wpa_printf(MSG_DEBUG, "FILS: Plain buffer prep failed");
 		return -1;
@@ -3741,7 +3744,9 @@ int fils_encrypt_assoc(struct wpa_state_machine *sm, u8 *buf,
 
 
 static struct wpabuf * fils_prepare_plainbuf(struct wpa_state_machine *sm,
-					     const struct wpabuf *hlp)
+					     const struct wpabuf *hlp,
+					     const u8 *extra_elems,
+					     size_t extra_elems_len)
 {
 	struct wpabuf *plain;
 	u8 *len, *tmp, *tmp2;
@@ -3752,7 +3757,10 @@ static struct wpabuf * fils_prepare_plainbuf(struct wpa_state_machine *sm,
 	size_t plain_len;
 	struct wpa_auth_config *conf = &sm->wpa_auth->conf;
 
-	plain_len = 1000 + ieee80211w_kde_len(sm);
+	if (!extra_elems && extra_elems_len)
+		return NULL;
+
+	plain_len = 1000 + ieee80211w_kde_len(sm) + extra_elems_len;
 	if (conf->transition_disable)
 		plain_len += 2 + RSN_SELECTOR_LEN + 1;
 	plain = wpabuf_alloc(plain_len);
@@ -3845,6 +3853,14 @@ static struct wpabuf * fils_prepare_plainbuf(struct wpa_state_machine *sm,
 	}
 #endif /* CONFIG_OCV */
 
+	/*
+	 * Include the remaining Association Response elements in the FILS
+	 * protected plaintext. These are the elements that would follow the
+	 * FILS Session element in an unencrypted frame body.
+	 */
+	if (extra_elems && extra_elems_len)
+		wpabuf_put_data(plain, extra_elems, extra_elems_len);
+
 	return plain;
 }
 
@@ -3908,7 +3924,7 @@ u8 * hostapd_eid_assoc_fils_session(struct wpa_state_machine *sm, u8 *buf,
 	os_memcpy(pos, fils_session, FILS_SESSION_LEN);
 	pos += FILS_SESSION_LEN;
 
-	plain = fils_prepare_plainbuf(sm, hlp);
+	plain = fils_prepare_plainbuf(sm, hlp, NULL, 0);
 	if (!plain) {
 		wpa_printf(MSG_DEBUG, "FILS: Plain buffer prep failed");
 		return NULL;

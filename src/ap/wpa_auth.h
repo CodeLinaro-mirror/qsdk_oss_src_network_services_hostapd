@@ -732,7 +732,8 @@ int fils_decrypt_assoc(struct wpa_state_machine *sm, const u8 *fils_session,
 		       u8 *pos, size_t left);
 int fils_encrypt_assoc(struct wpa_state_machine *sm, u8 *buf,
 		       size_t current_len, size_t max_len,
-		       const struct wpabuf *hlp);
+		       const struct wpabuf *hlp,
+		       const u8 *extra_elems, size_t extra_elems_len);
 int fils_set_tk(struct wpa_state_machine *sm);
 u8 * hostapd_eid_assoc_fils_session(struct wpa_state_machine *sm, u8 *eid,
 				    const u8 *fils_session,

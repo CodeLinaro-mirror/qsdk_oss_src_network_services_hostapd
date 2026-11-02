@@ -9199,8 +9199,6 @@ void ieee80211_ml_build_assoc_resp(struct hostapd_data *hapd,
 	p = hostapd_eid_supp_rates(hapd, p);
 	p = hostapd_eid_ext_supp_rates(hapd, p);
 	p = hostapd_eid_rm_enabled_capab(hapd, p, buf + buflen - p);
-	p = hostapd_eid_ht_capabilities(hapd, p);
-	p = hostapd_eid_ht_operation(hapd, p);
 
 #ifdef CONFIG_IEEE80211R_AP
 	if (phapd && hapd && (sta->auth_alg == WLAN_AUTH_FT)) {
@@ -9217,6 +9215,11 @@ void ieee80211_ml_build_assoc_resp(struct hostapd_data *hapd,
 		}
 	}
 #endif
+
+	p = hostapd_eid_ht_capabilities(hapd, p);
+	p = hostapd_eid_ht_operation(hapd, p);
+
+	p = hostapd_eid_ext_capab(hapd, p, false);
 
 	if (hostapd_is_vht_enabled(hapd)) {
 		p = hostapd_eid_vht_capabilities(hapd, p, 0);
@@ -9235,7 +9238,6 @@ void ieee80211_ml_build_assoc_resp(struct hostapd_data *hapd,
 		}
 	}
 
-	p = hostapd_eid_ext_capab(hapd, p, false);
 #ifdef CONFIG_IEEE80211BE
 	p = hostapd_eid_mcst(hapd, p, buf + buflen - p);
 #endif /* CONFIG_IEEE80211BE */
@@ -9339,15 +9341,12 @@ omit_rsnxe:
 	}
 #endif /* CONFIG_IEEE80211BN */
 
-	p = hostapd_eid_mbo(hapd, p, buf + buflen - p);
-	p = hostapd_eid_wmm(hapd, p, false);
-
 	if (sta)
 		p = hostapd_eid_wfa_capab(hapd, sta, p);
 #ifdef CONFIG_QCN_EXTN
-		p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
-							  IEEE80211_MODE_AP,
-							  sta);
+	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
+						     IEEE80211_MODE_AP,
+						     sta);
 #endif /* CONFIG_QCN_EXTN */
 
 #ifdef CONFIG_IEEE80211BN
@@ -9361,6 +9360,9 @@ omit_rsnxe:
 			  wpabuf_len(hapd->conf->assocresp_elements));
 		p += wpabuf_len(hapd->conf->assocresp_elements);
 	}
+
+	p = hostapd_eid_wmm(hapd, p, false);
+	p = hostapd_eid_mbo(hapd, p, buf + buflen - p);
 
 	if (!apply_inheritance || link->status != WLAN_STATUS_SUCCESS ||
 	    !assoc_sta || !assoc_hapd || hapd == assoc_hapd)
@@ -10312,6 +10314,15 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	int send_len;
 	u8 *buf, *end;
 	size_t buflen;
+	u8 *vendor_start;
+#ifdef CONFIG_HOSTAPD_IF
+	u8 *if_tail_start;
+#endif
+#ifdef CONFIG_FILS
+	bool fils_sta = false;
+	bool fils_assoc = false;
+	u8 *fils_plain_start = NULL;
+#endif /* CONFIG_FILS */
 	struct ieee80211_mgmt *reply;
 	u8 *p;
 	u16 res = WLAN_STATUS_SUCCESS;
@@ -10407,25 +10418,6 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	/* Radio measurement capabilities */
 	p = hostapd_eid_rm_enabled_capab(hapd, p, end - p);
 
-#ifdef CONFIG_MBO
-	if (status_code == WLAN_STATUS_DENIED_POOR_CHANNEL_CONDITIONS &&
-	    rssi != 0) {
-		int threshold;
-		int delta;
-
-		threshold = hapd->conf->rssi_reject_assoc_rssi ?
-			hapd->conf->rssi_reject_assoc_rssi :
-			hapd->iconf->rssi_reject_assoc_rssi;
-		delta = threshold - rssi;
-		if (delta < 0)
-			delta = 0;
-		if (delta > 127)
-			delta = 127;
-
-		p = hostapd_eid_mbo_rssi_assoc_rej(hapd, p, end - p, delta);
-	}
-#endif /* CONFIG_MBO */
-
 #ifdef CONFIG_IEEE80211R_AP
 	if (sta && status_code == WLAN_STATUS_SUCCESS) {
 		size_t left = end - p;
@@ -10475,6 +10467,20 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	p = hostapd_eid_ht_capabilities(hapd, p);
 	p = hostapd_eid_ht_operation(hapd, p);
 
+	p = hostapd_eid_ext_capab(hapd, p, false);
+	p = hostapd_eid_bss_max_idle_period(hapd, p,
+					    sta ? sta->max_idle_period : 0);
+	if (sta && sta->qos_map_enabled)
+		p = hostapd_eid_qos_map_set(hapd, p);
+
+#ifdef CONFIG_FST
+	if (hapd->iface->fst_ies) {
+		os_memcpy(p, wpabuf_head(hapd->iface->fst_ies),
+			  wpabuf_len(hapd->iface->fst_ies));
+		p += wpabuf_len(hapd->iface->fst_ies);
+	}
+#endif /* CONFIG_FST */
+
 #ifdef CONFIG_IEEE80211AC
 	if (hostapd_is_vht_enabled(hapd) &&
 	    !is_6ghz_op_class(hapd->iconf->op_class)) {
@@ -10499,34 +10505,41 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 	}
 #endif /* CONFIG_IEEE80211AC */
 
-#ifdef CONFIG_IEEE80211AX
-	if (hostapd_is_he_enabled(hapd)) {
-		p = hostapd_eid_he_capab(hapd, p, IEEE80211_MODE_AP);
-		p = hostapd_eid_he_operation(hapd, p);
-		p = hostapd_eid_cca(hapd, p);
-		p = hostapd_eid_spatial_reuse(hapd, p);
-		p = hostapd_eid_he_mu_edca_parameter_set(hapd, p, false);
-		p = hostapd_eid_he_6ghz_band_cap(hapd, p);
+#ifdef CONFIG_FILS
+	fils_sta = sta &&
+		(sta->auth_alg == WLAN_AUTH_FILS_SK ||
+		 sta->auth_alg == WLAN_AUTH_FILS_SK_PFS ||
+		 sta->auth_alg == WLAN_AUTH_FILS_PK);
+	fils_assoc = fils_sta && status_code == WLAN_STATUS_SUCCESS;
+
+	if (fils_sta) {
+		struct ieee802_11_elems elems;
+
+		/*
+		 * Place the FILS Session element at its defined position in
+		 * the Association Response element order. For a successful
+		 * FILS association, all data following this element is
+		 * protected by FILS AEAD below.
+		 */
+		if (ieee802_11_parse_elems(ies, ies_len, &elems, 0) ==
+		    ParseFailed || !elems.fils_session || p > end ||
+		    (size_t) (end - p) < 3 + FILS_SESSION_LEN) {
+			if (fils_assoc) {
+				res = WLAN_STATUS_UNSPECIFIED_FAILURE;
+				goto done;
+			}
+		} else {
+			*p++ = WLAN_EID_EXTENSION; /* Element ID */
+			*p++ = 1 + FILS_SESSION_LEN; /* Length */
+			*p++ = WLAN_EID_EXT_FILS_SESSION; /* Element ID Extension */
+			os_memcpy(p, elems.fils_session, FILS_SESSION_LEN);
+			p += FILS_SESSION_LEN;
+
+			/* FILS AEAD plaintext starts after FILS Session. */
+			fils_plain_start = p;
+		}
 	}
-
-	if (hapd->conf->mscs && sta && sta->mscs_ctxt)
-		p = hostapd_add_mscs_desc(hapd, p, sta);
-
-#endif /* CONFIG_IEEE80211AX */
-
-	p = hostapd_eid_ext_capab(hapd, p, false);
-	p = hostapd_eid_bss_max_idle_period(hapd, p,
-					    sta ? sta->max_idle_period : 0);
-	if (sta && sta->qos_map_enabled)
-		p = hostapd_eid_qos_map_set(hapd, p);
-
-#ifdef CONFIG_FST
-	if (hapd->iface->fst_ies) {
-		os_memcpy(p, wpabuf_head(hapd->iface->fst_ies),
-			  wpabuf_len(hapd->iface->fst_ies));
-		p += wpabuf_len(hapd->iface->fst_ies);
-	}
-#endif /* CONFIG_FST */
+#endif /* CONFIG_FILS */
 
 #ifdef CONFIG_TESTING_OPTIONS
 	if (hapd->conf->rsnxe_override_ft &&
@@ -10549,6 +10562,54 @@ static u16 send_assoc_resp(struct hostapd_data *hapd, struct sta_info *sta,
 rsnxe_done:
 #endif /* CONFIG_TESTING_OPTIONS */
 
+#ifdef CONFIG_IEEE80211AX
+	if (hapd->conf->mscs && sta && sta->mscs_ctxt)
+		p = hostapd_add_mscs_desc(hapd, p, sta);
+
+	if (hostapd_is_he_enabled(hapd)) {
+		p = hostapd_eid_he_capab(hapd, p, IEEE80211_MODE_AP);
+		p = hostapd_eid_he_operation(hapd, p);
+		p = hostapd_eid_cca(hapd, p);
+		p = hostapd_eid_spatial_reuse(hapd, p);
+		p = hostapd_eid_he_mu_edca_parameter_set(hapd, p, false);
+		p = hostapd_eid_he_6ghz_band_cap(hapd, p);
+	}
+#endif /* CONFIG_IEEE80211AX */
+
+#ifdef CONFIG_OWE
+	if (((hostapd_config_all_key_mgmt(hapd->conf)) & WPA_KEY_MGMT_OWE) &&
+	    sta && sta->owe_ecdh && status_code == WLAN_STATUS_SUCCESS &&
+	    wpa_auth_sta_key_mgmt(sta->wpa_sm) == WPA_KEY_MGMT_OWE &&
+	    !wpa_auth_sta_get_pmksa(sta->wpa_sm)) {
+		struct wpabuf *pub;
+
+		pub = crypto_ecdh_get_pubkey(sta->owe_ecdh, 0);
+		if (!pub) {
+			res = WLAN_STATUS_UNSPECIFIED_FAILURE;
+			goto done;
+		}
+		/* OWE Diffie-Hellman Parameter element */
+		*p++ = WLAN_EID_EXTENSION; /* Element ID */
+		*p++ = 1 + 2 + wpabuf_len(pub); /* Length */
+		*p++ = WLAN_EID_EXT_OWE_DH_PARAM; /* Element ID Extension */
+		WPA_PUT_LE16(p, sta->owe_group);
+		p += 2;
+		os_memcpy(p, wpabuf_head(pub), wpabuf_len(pub));
+		p += wpabuf_len(pub);
+		wpabuf_free(pub);
+	}
+#endif /* CONFIG_OWE */
+
+#ifdef CONFIG_DPP2
+	if (DPP_VERSION > 1 && (hapd->conf->wpa_key_mgmt & WPA_KEY_MGMT_DPP) &&
+	    sta && sta->dpp_pfs && status_code == WLAN_STATUS_SUCCESS &&
+	    wpa_auth_sta_key_mgmt(sta->wpa_sm) == WPA_KEY_MGMT_DPP) {
+		os_memcpy(p, wpabuf_head(sta->dpp_pfs->ie),
+			  wpabuf_len(sta->dpp_pfs->ie));
+		p += wpabuf_len(sta->dpp_pfs->ie);
+	}
+#endif /* CONFIG_DPP2 */
+
 #ifdef CONFIG_IEEE80211BE
 	if (hostapd_is_eht_enabled(hapd)) {
 		u8 ext_cap = 0;
@@ -10563,6 +10624,25 @@ rsnxe_done:
 		p = hostapd_eid_eht_capab(hapd, p, IEEE80211_MODE_AP);
 		p = hostapd_eid_eht_operation(hapd, p);
 		hostapd_get_epcs_capab(hapd, sta);
+
+		if (hapd->conf->ttlm_enable &&
+		    (sta && hapd->mld_link_id == sta->mld_assoc_link_id &&
+		     sta->mld_info.tid_map_info.ttlm_ongoing_negotiation_info.ttlm_resp_type ==
+		     TTLM_RESP_TYPE_DENIED_TID_TO_LINK_MAPPING)) {
+			struct ttlm_ongoing_negotiation_info *ongoing_ttlm;
+			size_t ttlm_elem_len;
+			u8 *ttlm_elem = NULL;
+			int err;
+
+			ongoing_ttlm = &sta->mld_info.tid_map_info.ttlm_ongoing_negotiation_info;
+			err = hostapd_build_ttlm_elem(ongoing_ttlm, &ttlm_elem, &ttlm_elem_len);
+
+			if (!err) {
+				os_memcpy(p, ttlm_elem, ttlm_elem_len);
+				p = p + ttlm_elem_len;
+			}
+			os_free(ttlm_elem);
+		}
 
 		/* Add Country element if Channel Usage element is present */
 		if (hapd->chan_usage_config.num_elems > 0 &&
@@ -10601,29 +10681,6 @@ rsnxe_done:
 							  IEEE80211_MODE_AP,
 							  sta);
 #endif /* CONFIG_QCN_EXTN */
-#ifdef CONFIG_OWE
-	if (((hostapd_config_all_key_mgmt(hapd->conf)) & WPA_KEY_MGMT_OWE) &&
-	    sta && sta->owe_ecdh && status_code == WLAN_STATUS_SUCCESS &&
-	    wpa_auth_sta_key_mgmt(sta->wpa_sm) == WPA_KEY_MGMT_OWE &&
-	    !wpa_auth_sta_get_pmksa(sta->wpa_sm)) {
-		struct wpabuf *pub;
-
-		pub = crypto_ecdh_get_pubkey(sta->owe_ecdh, 0);
-		if (!pub) {
-			res = WLAN_STATUS_UNSPECIFIED_FAILURE;
-			goto done;
-		}
-		/* OWE Diffie-Hellman Parameter element */
-		*p++ = WLAN_EID_EXTENSION; /* Element ID */
-		*p++ = 1 + 2 + wpabuf_len(pub); /* Length */
-		*p++ = WLAN_EID_EXT_OWE_DH_PARAM; /* Element ID Extension */
-		WPA_PUT_LE16(p, sta->owe_group);
-		p += 2;
-		os_memcpy(p, wpabuf_head(pub), wpabuf_len(pub));
-		p += wpabuf_len(pub);
-		wpabuf_free(pub);
-	}
-#endif /* CONFIG_OWE */
 
 #ifdef CONFIG_ENC_ASSOC
 	if (sta &&
@@ -10729,152 +10786,20 @@ rsnxe_done:
 	}
 #endif /* CONFIG_ENC_ASSOC */
 
-#ifdef CONFIG_DPP2
-	if (DPP_VERSION > 1 && (hapd->conf->wpa_key_mgmt & WPA_KEY_MGMT_DPP) &&
-	    sta && sta->dpp_pfs && status_code == WLAN_STATUS_SUCCESS &&
-	    wpa_auth_sta_key_mgmt(sta->wpa_sm) == WPA_KEY_MGMT_DPP) {
-		os_memcpy(p, wpabuf_head(sta->dpp_pfs->ie),
-			  wpabuf_len(sta->dpp_pfs->ie));
-		p += wpabuf_len(sta->dpp_pfs->ie);
-	}
-#endif /* CONFIG_DPP2 */
-
-#ifdef CONFIG_IEEE80211AC
-	if (sta && hapd->conf->vendor_vht && (sta->flags & WLAN_STA_VENDOR_VHT))
-		p = hostapd_eid_vendor_vht(hapd, p);
-#endif /* CONFIG_IEEE80211AC */
-
-	if (sta && (sta->flags & WLAN_STA_WMM))
-		p = hostapd_eid_wmm(hapd, p, false);
-
-	p = hostapd_add_wfa_cap_ie(hapd, sta, p);
-
-#ifdef CONFIG_WPS
-	if (sta &&
-	    ((sta->flags & WLAN_STA_WPS) ||
-	     ((sta->flags & WLAN_STA_MAYBE_WPS) && hapd->conf->wpa))) {
-		struct wpabuf *wps = wps_build_assoc_resp_ie();
-		if (wps) {
-			os_memcpy(p, wpabuf_head(wps), wpabuf_len(wps));
-			p += wpabuf_len(wps);
-			wpabuf_free(wps);
-		}
-	}
-#endif /* CONFIG_WPS */
-
-	if (sta && (sta->flags & WLAN_STA_MULTI_AP))
-		p = hostapd_eid_multi_ap(hapd, p, end - p);
-
 #ifdef CONFIG_QCN_EXTN
 	/* WDS vendor IE in association response */
 	if (sta && sta->sta_extn.wds_ie_peer)
 		p = hostapd_eid_wds_ie_extn(hapd, p, end - p);
 #endif /* CONFIG_QCN_EXTN */
 
-#ifdef CONFIG_P2P
-	if (sta && sta->p2p_ie && hapd->p2p_group) {
-		struct wpabuf *p2p_resp_ie;
-		enum p2p_status_code status;
-		switch (status_code) {
-		case WLAN_STATUS_SUCCESS:
-			status = P2P_SC_SUCCESS;
-			break;
-		case WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA:
-			status = P2P_SC_FAIL_LIMIT_REACHED;
-			break;
-		default:
-			status = P2P_SC_FAIL_INVALID_PARAMS;
-			break;
-		}
-		p2p_resp_ie = p2p_group_assoc_resp_ie(hapd->p2p_group, status);
-		if (p2p_resp_ie) {
-			os_memcpy(p, wpabuf_head(p2p_resp_ie),
-				  wpabuf_len(p2p_resp_ie));
-			p += wpabuf_len(p2p_resp_ie);
-			wpabuf_free(p2p_resp_ie);
-		}
-	}
-#endif /* CONFIG_P2P */
-
-#ifdef CONFIG_P2P_MANAGER
-	if (hapd->conf->p2p & P2P_MANAGE)
-		p = hostapd_eid_p2p_manage(hapd, p);
-#endif /* CONFIG_P2P_MANAGER */
-
-	p = hostapd_eid_mbo(hapd, p, end - p);
-
 #ifdef CONFIG_QCN_EXTN
 	hostapd_update_assoc_resp_with_hop_count_extn(hapd);
 #endif
 
-	p = hostapd_eid_wfa_capab(hapd, sta, p);
-
-	if (hapd->conf->assocresp_elements &&
-	    (size_t) (end - p) >= wpabuf_len(hapd->conf->assocresp_elements)) {
-		os_memcpy(p, wpabuf_head(hapd->conf->assocresp_elements),
-			  wpabuf_len(hapd->conf->assocresp_elements));
-		p += wpabuf_len(hapd->conf->assocresp_elements);
-	}
-
-#ifdef CONFIG_HOSTAPD_IF
-	hostapd_if_assoc_resp_tail(sta, buflen, p - buf, &p);
-#endif
-
 	send_len += p - reply->u.assoc_resp.variable;
 
-#ifdef CONFIG_FILS
-	if (sta &&
-	    (sta->auth_alg == WLAN_AUTH_FILS_SK ||
-	     sta->auth_alg == WLAN_AUTH_FILS_SK_PFS ||
-	     sta->auth_alg == WLAN_AUTH_FILS_PK) &&
-	    status_code == WLAN_STATUS_SUCCESS) {
-		struct ieee802_11_elems elems;
-
-		if (ieee802_11_parse_elems(ies, ies_len, &elems, 0) ==
-		    ParseFailed || !elems.fils_session) {
-			res = WLAN_STATUS_UNSPECIFIED_FAILURE;
-			goto done;
-		}
-
-		/* FILS Session */
-		*p++ = WLAN_EID_EXTENSION; /* Element ID */
-		*p++ = 1 + FILS_SESSION_LEN; /* Length */
-		*p++ = WLAN_EID_EXT_FILS_SESSION; /* Element ID Extension */
-		os_memcpy(p, elems.fils_session, FILS_SESSION_LEN);
-		send_len += 2 + 1 + FILS_SESSION_LEN;
-
-		send_len = fils_encrypt_assoc(sta->wpa_sm, buf, send_len,
-					      buflen, sta->fils_hlp_resp);
-		if (send_len < 0) {
-			res = WLAN_STATUS_UNSPECIFIED_FAILURE;
-			goto done;
-		}
-	}
-#endif /* CONFIG_FILS */
-
-#ifdef CONFIG_IEEE80211BE
-	if (hapd->conf->ttlm_enable &&
-	    (sta && hapd->mld_link_id == sta->mld_assoc_link_id &&
-	     sta->mld_info.tid_map_info.ttlm_ongoing_negotiation_info.ttlm_resp_type ==
-	     TTLM_RESP_TYPE_DENIED_TID_TO_LINK_MAPPING)) {
-		struct ttlm_ongoing_negotiation_info *ongoing_ttlm;
-		size_t ttlm_elem_len;
-		u8 *ttlm_elem = NULL;
-		int err;
-
-		ongoing_ttlm = &sta->mld_info.tid_map_info.ttlm_ongoing_negotiation_info;
-		err = hostapd_build_ttlm_elem(ongoing_ttlm, &ttlm_elem, &ttlm_elem_len);
-
-		if (!err) {
-			os_memcpy(p, ttlm_elem, ttlm_elem_len);
-			p = p + ttlm_elem_len;
-			send_len += ttlm_elem_len;
-		}
-		os_free(ttlm_elem);
-	}
-#endif /* CONFIG_IEEE80211BE */
-
 #ifdef CONFIG_IEEE80211BN
+	/* Add SMD IE to association response if both AP and STA support SMD */
 	{
 		u8 *smd_start = p;
 		p = hostapd_eid_smd_ie_response(hapd, sta, p);
@@ -10898,6 +10823,128 @@ rsnxe_done:
 				   "with Padding Delay = %u", padding_delay);
 		}
 	}
+
+	if (hapd->conf->assocresp_elements &&
+	    (size_t) (end - p) >= wpabuf_len(hapd->conf->assocresp_elements)) {
+		os_memcpy(p, wpabuf_head(hapd->conf->assocresp_elements),
+			  wpabuf_len(hapd->conf->assocresp_elements));
+		p += wpabuf_len(hapd->conf->assocresp_elements);
+		send_len += wpabuf_len(hapd->conf->assocresp_elements);
+	}
+
+#ifdef CONFIG_HOSTAPD_IF
+	if_tail_start = p;
+	hostapd_if_assoc_resp_tail(sta, buflen, p - buf, &p);
+	send_len += (p - if_tail_start);
+#endif
+	vendor_start = p;
+
+#ifdef CONFIG_IEEE80211AC
+	if (sta && hapd->conf->vendor_vht &&
+	    (sta->flags & WLAN_STA_VENDOR_VHT))
+		p = hostapd_eid_vendor_vht(hapd, p);
+#endif /* CONFIG_IEEE80211AC */
+
+	if (sta && (sta->flags & WLAN_STA_WMM))
+		p = hostapd_eid_wmm(hapd, p, false);
+
+	p = hostapd_add_wfa_cap_ie(hapd, sta, p);
+
+#ifdef CONFIG_WPS
+	if (sta && ((sta->flags & WLAN_STA_WPS) ||
+	    ((sta->flags & WLAN_STA_MAYBE_WPS) && hapd->conf->wpa))) {
+		struct wpabuf *wps = wps_build_assoc_resp_ie();
+		if (wps) {
+			os_memcpy(p, wpabuf_head(wps), wpabuf_len(wps));
+			p += wpabuf_len(wps);
+			wpabuf_free(wps);
+		}
+	}
+#endif /* CONFIG_WPS */
+
+	if (sta && (sta->flags & WLAN_STA_MULTI_AP))
+		p = hostapd_eid_multi_ap(hapd, p, end - p);
+
+#ifdef CONFIG_P2P
+	if (sta && sta->p2p_ie && hapd->p2p_group) {
+		struct wpabuf *p2p_resp_ie;
+		enum p2p_status_code status;
+		switch (status_code) {
+		case WLAN_STATUS_SUCCESS:
+			status = P2P_SC_SUCCESS;
+			break;
+		case WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA:
+			status = P2P_SC_FAIL_LIMIT_REACHED;
+			break;
+		default:
+			status = P2P_SC_FAIL_INVALID_PARAMS;
+			break;
+		}
+		p2p_resp_ie = p2p_group_assoc_resp_ie(hapd->p2p_group,
+						      status);
+		if (p2p_resp_ie) {
+			os_memcpy(p, wpabuf_head(p2p_resp_ie),
+				  wpabuf_len(p2p_resp_ie));
+			p += wpabuf_len(p2p_resp_ie);
+			wpabuf_free(p2p_resp_ie);
+		}
+	}
+#endif /* CONFIG_P2P */
+
+#ifdef CONFIG_P2P_MANAGER
+	if (hapd->conf->p2p & P2P_MANAGE)
+		p = hostapd_eid_p2p_manage(hapd, p);
+#endif /* CONFIG_P2P_MANAGER */
+
+#ifdef CONFIG_MBO
+	if (status_code == WLAN_STATUS_DENIED_POOR_CHANNEL_CONDITIONS &&
+	    rssi != 0) {
+		int threshold;
+		int delta;
+
+		threshold = hapd->conf->rssi_reject_assoc_rssi ?
+			    hapd->conf->rssi_reject_assoc_rssi :
+			    hapd->iconf->rssi_reject_assoc_rssi;
+		delta = threshold - rssi;
+		if (delta < 0)
+			delta = 0;
+		if (delta > 127)
+			delta = 127;
+
+		p = hostapd_eid_mbo_rssi_assoc_rej(hapd, p, end - p, delta);
+	}
+#endif /* CONFIG_MBO */
+
+	p = hostapd_eid_mbo(hapd, p, end - p);
+
+	p = hostapd_eid_wfa_capab(hapd, sta, p);
+
+	send_len += (p - vendor_start);
+
+#ifdef CONFIG_FILS
+	if (fils_assoc) {
+		int enc_len;
+
+		/*
+		 * The FILS AEAD plaintext is the data that would follow the
+		 * FILS Session element in an unencrypted frame body. Include
+		 * the remaining Association Response elements in the
+		 * protected plaintext so that no unprotected elements are
+		 * appended after the AES-SIV output.
+		 */
+		enc_len = fils_encrypt_assoc(sta->wpa_sm, buf,
+					     fils_plain_start - buf, buflen,
+					     sta->fils_hlp_resp,
+					     fils_plain_start,
+					     p - fils_plain_start);
+		if (enc_len < 0) {
+			res = WLAN_STATUS_UNSPECIFIED_FAILURE;
+			goto done;
+		}
+		send_len = enc_len;
+		p = buf + send_len;
+	}
+#endif /* CONFIG_FILS */
 
 	if (hostapd_drv_send_mlme(hapd, reply, send_len, 0, NULL, 0, 0, 0, 0) < 0) {
 		wpa_printf(MSG_INFO, "Failed to send assoc resp: %s",
