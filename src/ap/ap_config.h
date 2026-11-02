@@ -1959,6 +1959,7 @@ struct hostapd_config {
 	/* Monitor interface name */
 	char monitor_iface_name[IFNAMSIZ + 1];
 #ifdef CONFIG_IEEE80211BN
+	bool npca_support;
 	bool npca_enable;
 	u8 npca_primary_channel;
 	u16 npca_punct_bitmap;

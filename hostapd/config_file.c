@@ -7320,6 +7320,16 @@ static int hostapd_config_fill(struct hostapd_config *conf,
 		}
 		conf->npca_primary_channel = val;
 		wpa_printf(MSG_DEBUG, "npca_primary_channel=%d", val);
+	} else if (os_strcmp(buf, "npca_support") == 0) {
+		int val = atoi(pos);
+		if (val < 0 || val > 1) {
+			wpa_printf(MSG_ERROR,
+				   "Line %d: invalid npca_support %d (0 or 1)",
+				   line, val);
+			return 1;
+		}
+		conf->npca_support = val;
+		wpa_printf(MSG_DEBUG, "npca_support=%d", val);
 	} else if (os_strcmp(buf, "npca_enable") == 0) {
 		int val = atoi(pos);
 		if (val < 0 || val > 1) {

@@ -6818,6 +6818,11 @@ hostapd_ctrl_iface_update_uhr_features(struct hostapd_data *hapd, char *cmd)
 			npca_params_from_mode(&new_npca, npca_info);
 			if (parse_npca_params(hapd, &new_npca, &pos) < 0)
 				return -1;
+			if (new_npca.enable && !hapd->iconf->npca_support) {
+				wpa_printf(MSG_ERROR,
+					   "UPDATE_UHR_FEATURES: NPCA disabled by npca_support=0");
+				return -1;
+			}
 			if (!(upd->mode_changed & BIT(UHR_PARAMS_UPDATE_MODE_ID_NPCA)) ||
 			    os_memcmp(&prev_npca, &new_npca, sizeof(new_npca)) != 0) {
 				mode_changed |= BIT(UHR_PARAMS_UPDATE_MODE_ID_NPCA);
