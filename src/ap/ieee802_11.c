@@ -5569,7 +5569,7 @@ static void handle_auth(struct hostapd_data *hapd,
 		}
 	}
 
-	if (auth_alg != WLAN_AUTH_FT) {
+	if (auth_alg != WLAN_AUTH_FT && auth_alg != WLAN_AUTH_EPPKE) {
 		osta = ap_sta_get_from_obss(hapd, sa, mgmt->sa, &ohapd);
 		/* Delete the station from other BSS immediately if its not MFP or not authorized yet */
 		if (osta && (!(osta->flags & WLAN_STA_MFP) || !ap_sta_is_authorized(osta))) {
