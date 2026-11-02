@@ -108,6 +108,14 @@ u8 * hostapd_add_auth_comeback(struct hostapd_data *hapd, struct sta_info *sta,
 {
 	u32 timeout, tu;
 	struct os_reltime now, passed;
+	struct hostapd_data *assoc_hapd = hapd;
+	struct sta_info *assoc_sta;
+
+	assoc_sta = hostapd_ml_get_assoc_sta(hapd, sta, &assoc_hapd);
+	if (assoc_sta) {
+		sta = assoc_sta;
+		hapd = assoc_hapd;
+	}
 
 	os_get_reltime(&now);
 	os_reltime_sub(&now, &sta->sa_query_start, &passed);
