@@ -171,6 +171,8 @@ uc_hostapd_add_iface(uc_vm_t *vm, size_t nargs)
 		wpa_printf(MSG_INFO, "%s:  add interface %d: %s, ret:%d",
 			   __func__, id, ifname, ret);
 		free(data);
+		if (ret < 0)
+			return ucv_int64_new(ret);
 	} else {
 		return ucv_int64_new(-1);
 	}
