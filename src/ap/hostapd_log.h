@@ -72,11 +72,11 @@ enum hapd_log_module {
 };
 
 /*
- * Default per-module log mask: bits 2-4 set → INFO, NOTICE, WARNING enabled.
- * Bit positions correspond to HOSTAPD_LEVEL_* values:
- *   0=DEBUG_VERBOSE  1=DEBUG  2=INFO  3=NOTICE  4=WARNING
+ * Default per-module log mask: bits 3-5 set → INFO, WARNING, ERROR enabled.
+ * Bit positions correspond to MSG_* values:
+ *   0=EXCESSIVE  1=MSGDUMP  2=DEBUG  3=INFO  4=WARNING  5=ERROR
  */
-#define HAPD_LOG_DEFAULT_MASK  0x001Cu
+#define HAPD_LOG_DEFAULT_MASK  0x0038u
 
 /*
  * Sentinel values for hostapd_log_set_module() level parameter.
@@ -93,9 +93,10 @@ struct hostapd_data;
 int hostapd_mod_str_to_idx(const char *str);
 const char *hostapd_mod_idx_to_str(int idx);
 
-/* Returns HOSTAPD_LEVEL_* value, or -1 if str is not a known level name. */
-int hostapd_level_str_to_val(const char *str);
-const char *hostapd_level_val_to_str(int level);
+/* Returns MSG_* value, or -1 if str is not a known level name. */
+int msg_level_str_to_val(const char *str);
+
+const char *msg_dump_val_to_str(int level);
 
 /* Check if logging is enabled for a module/level combination */
 int hostapd_log_is_enabled(struct hostapd_data *hapd, const u8 *addr,
@@ -110,14 +111,14 @@ int hostapd_log_is_enabled(struct hostapd_data *hapd, const u8 *addr,
 /* Hexdump with module filtering - wraps wpa_hexdump() */
 #define hostapd_log_hexdump_debug(hapd, addr, module, title, data, len) \
 	do { \
-		if (hostapd_log_is_enabled(hapd, addr, module, HOSTAPD_LEVEL_DEBUG)) { \
+		if (hostapd_log_is_enabled(hapd, addr, module, MSG_DEBUG)) { \
 			wpa_hexdump(MSG_DEBUG, title, data, len); \
 		} \
 	} while (0)
 
 #define hostapd_log_hexdump_verbose(hapd, addr, module, title, data, len) \
 	do { \
-		if (hostapd_log_is_enabled(hapd, addr, module, HOSTAPD_LEVEL_EXCESSIVE)) { \
+		if (hostapd_log_is_enabled(hapd, addr, module, MSG_EXCESSIVE)) { \
 			wpa_hexdump(MSG_EXCESSIVE, title, data, len); \
 		} \
 	} while (0)
@@ -126,7 +127,7 @@ int hostapd_log_is_enabled(struct hostapd_data *hapd, const u8 *addr,
 #define hostapd_log_hexdump_key(hapd, addr, module, title, key, len) \
 	do { \
 		if (wpa_debug_show_keys && \
-		    hostapd_log_is_enabled(hapd, addr, module, HOSTAPD_LEVEL_DEBUG)) { \
+		    hostapd_log_is_enabled(hapd, addr, module, MSG_DEBUG)) { \
 			wpa_hexdump_key(MSG_DEBUG, title, key, len); \
 		} \
 	} while (0)

@@ -2478,7 +2478,7 @@ static int hostapd_ctrl_iface_log_module_level(struct hostapd_data *hapd,
 		return 0;
 	}
 
-	level = hostapd_level_str_to_val(lvl_str);
+	level = msg_level_str_to_val(lvl_str);
 	if (level < 0)
 		return -1;
 
@@ -2511,8 +2511,8 @@ static int hostapd_ctrl_iface_log_status(struct hostapd_data *hapd,
 		int first = 1;
 
 		/* Build bracketed list of enabled level names. */
-		for (level = HOSTAPD_LEVEL_EXCESSIVE;
-		     level <= HOSTAPD_LEVEL_WARNING; level++) {
+		for (level = MSG_EXCESSIVE;
+		     level <= MSG_ERROR; level++) {
 			if (!(mask & (1U << (unsigned int)level)))
 				continue;
 			if (!first)
@@ -2521,10 +2521,12 @@ static int hostapd_ctrl_iface_log_status(struct hostapd_data *hapd,
 			ret = os_snprintf(lp,
 					  levels + sizeof(levels) - lp,
 					  "%s",
-					  hostapd_level_val_to_str(level));
+					  msg_dump_val_to_str(level));
 			if (ret > 0 &&
 			    lp + ret < levels + sizeof(levels))
 				lp += ret;
+
+			break;
 		}
 		*lp = '\0';
 

@@ -7968,8 +7968,8 @@ int hostapd_enable_bss(struct hostapd_data *hapd)
 
 	if (hapd_iface->state == HAPD_IFACE_DISABLED ||
 	    hapd_iface->state == HAPD_IFACE_ACS) {
-		hostapd_log(hapd, NULL, HOSTAPD_MODULE_MLME,
-			HOSTAPD_LEVEL_INFO, "Cannot enable BSS %s while interface state is %s",
+		hostapd_log(hapd, NULL, HAPD_MOD_MLME,
+			MSG_INFO, "Cannot enable BSS %s while interface state is %s",
 			hapd->conf->iface, hostapd_state_text(hapd_iface->state));
 		return -1;
 	}

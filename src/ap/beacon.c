@@ -1857,7 +1857,7 @@ static void hostapd_gen_probe_resp(struct hostapd_data *hapd,
 	params->resp_len = pos - (u8 *) params->resp;
 	hostapd_log(hapd, NULL,
 			HAPD_MOD_BEACON,
-			HOSTAPD_LEVEL_DEBUG,
+			MSG_DEBUG,
 		   "Probe response:%s allocated buffer size :%zu actual frame size:%zu max allowed frame size:%zu",
 		   hapd->conf->iface, buflen, params->resp_len, hapd->iface->max_mgmt_frm_sz);
 
@@ -1891,7 +1891,7 @@ static void hostapd_fill_probe_resp_ml_params(struct hostapd_data *hapd,
 
 	hostapd_log(hapd, NULL,
 			HAPD_MOD_BEACON,
-			HOSTAPD_LEVEL_DEBUG,
+			MSG_DEBUG,
 		   "MLD: Got ML probe request with AP MLD ID %d for links %04x",
 		   mld_id, links);
 
@@ -1937,7 +1937,7 @@ static void hostapd_fill_probe_resp_ml_params(struct hostapd_data *hapd,
 
 		hostapd_log(hapd, NULL,
 			HAPD_MOD_BEACON,
-			HOSTAPD_LEVEL_DEBUG,
+			MSG_DEBUG,
 			   "MLD: ML probe response includes link STA info for %d: %u bytes",
 			   mld_link_id, link_info->resp_sta_profile_len);
 	}
