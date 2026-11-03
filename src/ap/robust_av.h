@@ -431,8 +431,11 @@ u8 *hostapd_add_mscs_desc(struct hostapd_data *hapd, u8 *eid,
 int hostapd_handle_mscs_ie_assoc(struct hostapd_data *hapd,
 				 struct sta_info *sta,
 				 const u8 *buf, u8 len);
+int hostapd_scs_delete_nft_rule(struct hostapd_data *hapd,
+				struct sta_info *sta,
+				struct hostapd_scs_req_desc_data *scs_data);
 void hostapd_mscs_delete_nft_rules(struct hostapd_data *hapd,
-				    struct sta_info *sta);
+				   struct sta_info *sta);
 
 #endif
 
