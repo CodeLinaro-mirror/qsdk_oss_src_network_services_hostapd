@@ -2947,6 +2947,8 @@ setup_mld:
 			   hapd->conf->iface);
 		return -1;
 	}
+	if (hostapd_drv_nl80211(hapd) && hapd->conf->bss_extn.vht_11ng)
+		hostapd_drv_set_vht_11ng_extn(hapd);
 #endif /* CONFIG_QCN_EXTN */
 
 #ifdef CONFIG_IEEE80211BN

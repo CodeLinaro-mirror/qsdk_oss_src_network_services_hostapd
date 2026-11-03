@@ -9679,6 +9679,10 @@ static int wpa_supplicant_init_iface(struct wpa_supplicant *wpa_s,
 	if (wpa_bss_init(wpa_s) < 0)
 		return -1;
 
+#ifdef CONFIG_QCN_EXTN
+	wpas_vht_11ng_sync_driver_extn(wpa_s);
+#endif /* CONFIG_QCN_EXTN */
+
 	/*
 	 * Set Wake-on-WLAN triggers, if configured.
 	 * Note: We don't restore/remove the triggers on shutdown (it doesn't
