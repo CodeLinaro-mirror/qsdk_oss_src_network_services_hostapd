@@ -1593,6 +1593,8 @@ static int hostapd_cli_cmd_set_channel_usage_element(struct wpa_ctrl *ctrl,
 	int i, j;
 	int total;
 	char *tmp;
+	char *end;
+	long val;
 	int num_channel_usage_elements;
 	int mode_count, mode, num_entry, op_class, chan;
 
@@ -1606,11 +1608,15 @@ static int hostapd_cli_cmd_set_channel_usage_element(struct wpa_ctrl *ctrl,
 		return -1;
 	}
 
-	num_channel_usage_elements = atoi(argv[0]);
-	if (num_channel_usage_elements < 0 || num_channel_usage_elements > 6) {
-		printf("Error: num_channel_usage_elements needs to be in range [0-6]\n");
+	errno = 0;
+	end = NULL;
+	val = strtol(argv[0], &end, 10);
+	if (!argv[0][0] || !end || *end != '\0' || val < 0 || val > 6 || errno) {
+		printf("Error: num_channel_usage_elements must be a valid number in range [0-6], got '%s'\n",
+		       argv[0]);
 		return -1;
 	}
+	num_channel_usage_elements = (int)val;
 
 	/* Initialize command string with base command and number of IEs */
 	res = os_snprintf(cmd, sizeof(cmd), "SET_CHANNEL_USAGE_ELEMENT %d",
@@ -1636,17 +1642,25 @@ static int hostapd_cli_cmd_set_channel_usage_element(struct wpa_ctrl *ctrl,
 			       "<num_entry> at mode block %d\n", mode_count+1);
 			return -1;
 		}
-		mode = atoi(argv[i+1]);
-		if (mode < 0 || mode > 5) {
-			printf("Error: Mode value must be in range [0-5]\n");
+		errno = 0;
+		end = NULL;
+		val = strtol(argv[i+1], &end, 10);
+		if (!argv[i+1][0] || !end || *end != '\0' || val < 0 || val > 5 || errno) {
+			printf("Error: Mode value must be a valid number in range [0-5], got '%s'\n",
+			       argv[i+1]);
 			return -1;
 		}
-		num_entry = atoi(argv[i+3]);
+		mode = (int)val;
 
-		if (num_entry <= 0 || num_entry > 10) {
-			printf("Error: num_entry value must be in range [1-10]\n");
+		errno = 0;
+		end = NULL;
+		val = strtol(argv[i+3], &end, 10);
+		if (!argv[i+3][0] || !end || *end != '\0' || val <= 0 || val > 10 || errno) {
+			printf("Error: num_entry value must be a valid number in range [1-10], got '%s'\n",
+			       argv[i+3]);
 			return -1;
 		}
+		num_entry = (int)val;
 
 		tmp = cmd + total;
 		res = os_snprintf(tmp, sizeof(cmd) - total,
@@ -1670,16 +1684,25 @@ static int hostapd_cli_cmd_set_channel_usage_element(struct wpa_ctrl *ctrl,
 				return -1;
 			}
 
-			op_class = atoi(argv[i]);
-			if (op_class < 0 || op_class > 255) {
-				printf("Error: op_class needs to be in range [0-255]\n");
+			errno = 0;
+			end = NULL;
+			val = strtol(argv[i], &end, 10);
+			if (!argv[i][0] || !end || *end != '\0' || val < 0 || val > 255 || errno) {
+				printf("Error: op_class must be a valid number in range [0-255], got '%s'\n",
+				       argv[i]);
 				return -1;
 			}
-			chan = atoi(argv[i + 1]);
-			if (chan < 0 || chan > 255) {
-				printf("Error: chan needs to be in range [0-255]\n");
+			op_class = (int)val;
+
+			errno = 0;
+			end = NULL;
+			val = strtol(argv[i + 1], &end, 10);
+			if (!argv[i + 1][0] || !end || *end != '\0' || val < 0 || val > 255 || errno) {
+				printf("Error: chan must be a valid number in range [0-255], got '%s'\n",
+				       argv[i + 1]);
 				return -1;
 			}
+			chan = (int)val;
 
 			tmp = cmd + total;
 			res = os_snprintf(tmp, sizeof(cmd) - total, " %d %d",
