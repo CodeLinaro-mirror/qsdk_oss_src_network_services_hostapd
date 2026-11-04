@@ -12908,6 +12908,13 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
 		new_assoc = 0;
 	sta->flags |= WLAN_STA_ASSOC;
 	sta->flags &= ~WLAN_STA_WNM_SLEEP_MODE;
+
+	if (sta->auth_alg == WLAN_AUTH_FT) {
+		/* Install the PTK before authorizing the STA; an authorized STA
+		 * without a key gets robust mgmt frames sent in the clear. */
+		wpa_auth_sm_event(sta->wpa_sm, WPA_ASSOC_FT);
+	}
+
 	if ((!hapd->conf->ieee802_1x && !hapd->conf->wpa) ||
 	    sta->auth_alg == WLAN_AUTH_FILS_SK ||
 	    sta->auth_alg == WLAN_AUTH_FILS_SK_PFS ||
@@ -13106,9 +13113,7 @@ skip_update:
 #endif /* CONFIG_QCN_EXTN */
 	}
 
-	if (sta->auth_alg == WLAN_AUTH_FT)
-		wpa_auth_sm_event(sta->wpa_sm, WPA_ASSOC_FT);
-	else
+	if (sta->auth_alg != WLAN_AUTH_FT)
 		wpa_auth_sm_event(sta->wpa_sm, WPA_ASSOC);
 	hapd->new_assoc_sta_cb(hapd, sta, !new_assoc);
 	ieee802_1x_notify_port_enabled(sta->eapol_sm, 1);
