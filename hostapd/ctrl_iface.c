@@ -55,7 +55,9 @@
 #include "radius/radius_server.h"
 #include "l2_packet/l2_packet.h"
 #include "ap/hostapd.h"
-#include "ap/hostapd_log.h"
+#ifdef CONFIG_QCN_EXTN
+#include "ap/bss_load.h"
+#endif /* CONFIG_QCN_EXTN */
 #include "ap/hw_features.h"
 #include "ap/hostapd_log.h"
 #include "ap/ap_config.h"
@@ -692,6 +694,21 @@ static int hostapd_ctrl_iface_hs20_deauth_req(struct hostapd_data *hapd,
 
 #ifdef CONFIG_INTERWORKING
 
+#ifdef CONFIG_QCN_EXTN
+static void hostapd_ctrl_iface_update_qos_map_set_len(struct hostapd_data *hapd,
+						      unsigned int len)
+{
+	bool qos_map_enabled = hapd->conf->qos_map_set_len != 0;
+
+	hapd->conf->qos_map_set_len = len;
+	if (qos_map_enabled != (len != 0) && hapd->started &&
+	    ieee802_11_update_beacons(hapd->iface))
+		wpa_printf(MSG_ERROR,
+			   "Failed to update beacons after QoS Map change");
+}
+#endif /* CONFIG_QCN_EXTN */
+
+
 static int hostapd_ctrl_iface_set_qos_map_set(struct hostapd_data *hapd,
 					      const char *cmd)
 {
@@ -730,7 +747,11 @@ static int hostapd_ctrl_iface_set_qos_map_set(struct hostapd_data *hapd,
 	}
 
 	os_memcpy(hapd->conf->qos_map_set, qos_map_set, count);
+#ifdef CONFIG_QCN_EXTN
+	hostapd_ctrl_iface_update_qos_map_set_len(hapd, count);
+#else /* CONFIG_QCN_EXTN */
 	hapd->conf->qos_map_set_len = count;
+#endif /* CONFIG_QCN_EXTN */
 
 	return 0;
 }
@@ -2537,6 +2558,10 @@ static int hostapd_ctrl_iface_set(struct hostapd_data *hapd, char *cmd)
 	char *value;
 	int ret = 0;
 	struct hostapd_data *tx_hapd = hostapd_mbssid_get_tx_bss(hapd);
+#ifdef CONFIG_QCN_EXTN
+	unsigned int old_bss_load_update_period =
+		hapd->conf->bss_load_update_period;
+#endif /* CONFIG_QCN_EXTN */
 
 	value = os_strchr(cmd, ' ');
 	if (value == NULL)
@@ -3003,6 +3028,32 @@ uhr_elr_rollback:
 			hostapd_ctrl_iface_update_rssi_monitor(hapd);
 		} else if (os_strcasecmp(cmd, "ssid") == 0) {
 			hostapd_neighbor_sync_own_report(hapd);
+#ifdef CONFIG_QCN_EXTN
+		} else if (os_strcasecmp(cmd, "bss_load_update_period") == 0) {
+			if (hapd->conf->bss_load_update_period !=
+			    old_bss_load_update_period) {
+				bss_load_update_deinit(hapd);
+				if (hapd->conf->bss_load_update_period &&
+				    hapd->started && bss_load_update_init(hapd)) {
+					hapd->conf->bss_load_update_period =
+						old_bss_load_update_period;
+					if (old_bss_load_update_period &&
+					    hapd->started &&
+					    bss_load_update_init(hapd))
+						wpa_printf(MSG_ERROR,
+							   "Failed to restore BSS Load update timer");
+					return -1;
+				}
+				if (hapd->started &&
+				    ieee802_11_update_beacons(hapd->iface))
+					wpa_printf(MSG_DEBUG,
+						   "Failed to update beacons with BSS Load");
+			}
+		} else if (os_strcasecmp(cmd, "bss_load_aac") == 0) {
+			if (ieee802_11_update_beacons(hapd->iface))
+				wpa_printf(MSG_DEBUG,
+					   "Failed to update beacons with AAC");
+#endif /* CONFIG_QCN_EXTN */
 		} else if (os_strcasecmp(cmd, "rnr") == 0) {
 			ieee802_11_set_beacon(hapd);
 		} else if (os_strcasecmp(cmd, "rnr_ie_allowed") == 0) {

@@ -3727,6 +3727,18 @@ static int hostapd_config_fill(struct hostapd_config *conf,
 			return 1;
 		}
 		bss->bss_load_update_period = val;
+#ifdef CONFIG_QCN_EXTN
+	} else if (os_strcmp(buf, "bss_load_aac") == 0) {
+		int val = atoi(pos);
+
+		if (val < 0 || val > 65535) {
+			wpa_printf(MSG_ERROR,
+				   "Line %d: invalid bss_load_aac %d",
+				   line, val);
+			return 1;
+		}
+		bss->bss_load_aac = val;
+#endif /* CONFIG_QCN_EXTN */
 	} else if (os_strcmp(buf, "chan_util_avg_period") == 0) {
 		int val = atoi(pos);
 

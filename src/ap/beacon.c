@@ -68,13 +68,21 @@ static u8 * hostapd_eid_bss_load(struct hostapd_data *hapd, u8 *eid, size_t len)
 		return eid;
 	}
 #endif /* CONFIG_TESTING_OPTIONS */
-	if (hapd->conf->bss_load_update_period) {
+	if (hapd->conf->bss_load_update_period
+#ifdef CONFIG_QCN_EXTN
+	    || hapd->conf->bss_load_aac
+#endif /* CONFIG_QCN_EXTN */
+	) {
 		*eid++ = WLAN_EID_BSS_LOAD;
 		*eid++ = 5;
 		WPA_PUT_LE16(eid, hapd->num_sta);
 		eid += 2;
 		*eid++ = hapd->iface->channel_utilization;
+#ifdef CONFIG_QCN_EXTN
+		WPA_PUT_LE16(eid, hapd->conf->bss_load_aac);
+#else /* CONFIG_QCN_EXTN */
 		WPA_PUT_LE16(eid, 0); /* no available admission capabity */
+#endif /* CONFIG_QCN_EXTN */
 		eid += 2;
 	}
 	return eid;
