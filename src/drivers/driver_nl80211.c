@@ -3914,8 +3914,10 @@ static void wpa_driver_nl80211_deinit(struct i802_bss *bss)
 		nl80211_remove_links(bss);
 	}
 
-	if (drv->rtnl_sk)
+	if (drv->rtnl_sk) {
 		nl_socket_free(drv->rtnl_sk);
+		drv->rtnl_sk = NULL;
+	}
 
 	if (drv->eapol_sock >= 0) {
 		eloop_unregister_read_sock(drv->eapol_sock);
