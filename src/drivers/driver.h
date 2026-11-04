@@ -38,6 +38,14 @@
 
 /* SMD context definitions - IEEE 802.11bn compliant */
 #define SMD_NUM_TIDS 8
+#define SMD_UL_SN_BITS 12	/* Latest UL SN field width in the ST Exec Response IE */
+#define SMD_UL_SN_MASK ((1U << SMD_UL_SN_BITS) - 1)
+/* Octets needed to carry n packed Latest UL SNs */
+#define SMD_UL_SN_LIST_BYTES(n) (((size_t) (n) * SMD_UL_SN_BITS + 7) / 8)
+
+/* ST Control field bits in the SMD BSS Transition Parameters element */
+#define SMD_ST_CTRL_DL_DRAIN     BIT(0)
+#define SMD_ST_CTRL_LATEST_UL_SN BIT(1)
 #define SMD_WPA_PN_LEN 16
 #define SMD_NUM_SCSID 16
 
@@ -122,6 +130,13 @@ struct sta_smd_ctx_info {
 	size_t vendor_ctx_len;
 	u8 vendor_ctx[];
 };
+
+static inline bool
+smd_ctx_has_ul_sn(const struct sta_smd_ctx_info *smd_ctx)
+{
+	return smd_ctx && (smd_ctx->valid_ctx_bmap & SMD_CTX_VALID_UL_SN) &&
+		smd_ctx->ul.valid_tid_bmap;
+}
 
 /* Calculate approximate size of sta_smd_ctx_info structure
  * This is used for buffer allocation and validation.

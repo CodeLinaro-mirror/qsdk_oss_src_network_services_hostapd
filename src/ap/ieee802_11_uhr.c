@@ -3761,37 +3761,82 @@ send_response:
 
 static u8 * hostapd_eid_smd_bss_trans_exec_resp(u8 *pos,
 					        u16 dl_drain_time,
-					        bool via_current_ap)
+					        bool via_current_ap,
+					        const struct sta_smd_ctx_info *smd_ctx)
 {
         u8 *len_pos;
         u8 st_control = 0;
+        bool has_ul_sn = smd_ctx_has_ul_sn(smd_ctx);
 
         /* Element ID (Extended) */
         *pos++ = WLAN_EID_EXTENSION;
 
         /* Reserve Length (1 byte) — fill later */
         len_pos = pos++;
-	*len_pos = 0;
 
         /* Element ID Extension: SMD BSS Transition Parameters */
         *pos++ = WLAN_EID_EXT_SMD_BSS_TRANS_PARAMS;
-	*len_pos += 1;
 
         /* ---- ST Info ---- */
 
-        /* Presence Bitmap (1) */
+        /* ST Control */
         if (via_current_ap)
-                st_control |= BIT(0); /* DL Drain present */
+                st_control |= SMD_ST_CTRL_DL_DRAIN;
+        if (has_ul_sn)
+                st_control |= SMD_ST_CTRL_LATEST_UL_SN;
 
         *pos++ = st_control;
-	*len_pos += 1;
 
         /* Conditionally present fields (in the order of bits) */
         if (via_current_ap) {
                 WPA_PUT_LE16(pos, dl_drain_time);
                 pos += 2;
-	        *len_pos += 2;
         }
+
+        if (has_ul_sn) {
+                u8 tid_bitmap = smd_ctx->ul.valid_tid_bmap;
+                int tid;
+                size_t count = 0;
+                unsigned int bit_offset = 0;
+                size_t sn_bytes;
+
+                *pos++ = tid_bitmap;
+
+                for (tid = 0; tid < SMD_NUM_TIDS; tid++) {
+                        if (tid_bitmap & BIT(tid))
+                                count++;
+                }
+
+                sn_bytes = SMD_UL_SN_LIST_BYTES(count);
+                os_memset(pos, 0, sn_bytes);
+
+                /* 12-bit SNs packed contiguously (shift alternates 0/4) */
+                for (tid = 0; tid < SMD_NUM_TIDS; tid++) {
+                        unsigned int byte_idx, shift;
+                        u16 sn, val;
+
+                        if (!(tid_bitmap & BIT(tid)))
+                                continue;
+
+                        byte_idx = bit_offset / 8;
+                        shift = bit_offset % 8;
+                        sn = smd_ctx->ul.sn[tid] & SMD_UL_SN_MASK;
+
+                        val = WPA_GET_LE16(pos + byte_idx);
+                        val |= sn << shift;
+                        WPA_PUT_LE16(pos + byte_idx, val);
+
+                        wpa_printf(MSG_DEBUG,
+                                   "SMD ST EXEC: UL SN TID %d: %u", tid, sn);
+
+                        bit_offset += SMD_UL_SN_BITS;
+                }
+
+                pos += sn_bytes;
+        }
+
+        /* Length excludes EID and Length bytes */
+        *len_pos = (u8)(pos - len_pos - 1);
 
         return pos;
 }
@@ -3828,9 +3873,11 @@ static u8 *uhr_tgt_build_st_exec_resp_frame(struct hostapd_data *lhapd,
 					    u8 dialog_token,
 					    u16 status,
 					    bool via_current_ap,
+					    const struct sta_smd_ctx_info *smd_ctx,
 					    size_t *out_len)
 {
 	u8 *resp_buf, *pos;
+	const u8 *st_params_ie_start;
 	struct ieee80211_mgmt *mgmt;
 	struct mld_info mld;
 	int i;
@@ -3896,6 +3943,21 @@ static u8 *uhr_tgt_build_st_exec_resp_frame(struct hostapd_data *lhapd,
 					 * PresenceBitmap(4) [+DrainTime(2) iff
 					 * via_current_ap] */
 
+	if (status != WLAN_STATUS_SUCCESS)
+		smd_ctx = NULL;
+
+	/* Latest UL SN: TID bitmap (1) + packed 12-bit SNs */
+	if (smd_ctx_has_ul_sn(smd_ctx)) {
+		int tid;
+		size_t count = 0;
+
+		for (tid = 0; tid < SMD_NUM_TIDS; tid++) {
+			if (smd_ctx->ul.valid_tid_bmap & BIT(tid))
+				count++;
+		}
+		len += 1 + SMD_UL_SN_LIST_BYTES(count);
+	}
+
 	resp_buf = os_zalloc(len);
 	if (!resp_buf) {
 		ap_sta_free_sta_profile(&mld);
@@ -3929,8 +3991,14 @@ static u8 *uhr_tgt_build_st_exec_resp_frame(struct hostapd_data *lhapd,
 						      false, true, 0, true, false,
 						      false, false);
 
+	st_params_ie_start = pos;
 	pos = hostapd_eid_smd_bss_trans_exec_resp(
-		pos, lhapd->conf->smd.uhr_dl_drain_duration_tu, via_current_ap);
+		pos, lhapd->conf->smd.uhr_dl_drain_duration_tu, via_current_ap,
+		smd_ctx);
+
+	wpa_hexdump(MSG_DEBUG,
+		    "SMD ST EXEC TAP: BSS Transition Params IE",
+		    st_params_ie_start, pos - st_params_ie_start);
 
 	*out_len = (size_t)(pos - resp_buf);
 
@@ -3954,7 +4022,7 @@ static void uhr_tgt_send_st_exec_fail(struct hostapd_data *lhapd,
 						    false /* via_current_ap:
 							   * via-target-direct
 							   * path, §37.16.8.4 */,
-						    &resp_len);
+						    NULL, &resp_len);
 	if (!resp_buf) {
 		wpa_printf(MSG_ERROR,
 			   "UHR ST EXEC (tgt): Failed to build failure "
@@ -3979,7 +4047,7 @@ void uhr_tgt_ap_handle_st_exec_req(struct hostapd_data *hapd,
 	const u8 *frame;
 	int ret;
 	u16 smd_ctx_len = 0;
-	struct sta_smd_ctx_info *smd_ctx;
+	struct sta_smd_ctx_info *smd_ctx = NULL;
 	size_t resp_len;
 
         wpa_printf(MSG_DEBUG,
@@ -4097,7 +4165,7 @@ void uhr_tgt_ap_handle_st_exec_req(struct hostapd_data *hapd,
 							  * relayed through the
 							  * current AP MLD, per
 							  * §37.16.7.4 */,
-						    &resp_len);
+						    smd_ctx, &resp_len);
 	if (!resp_buf) {
 		uhr_iap_send_st_exec_resp(lhapd,
 					  iap->current_ap_mld_addr,
@@ -4451,7 +4519,7 @@ void uhr_tgt_ap_handle_st_ctx_response(struct hostapd_data *hapd,
 						    false /* via_current_ap:
 							   * via-target-direct
 							   * path, §37.16.8.4 */,
-						    &resp_len);
+						    smd_ctx, &resp_len);
 	if (!resp_buf) {
 		wpa_printf(MSG_ERROR,
 			   "UHR CTX RESP: Failed to build ST Exec Response");
