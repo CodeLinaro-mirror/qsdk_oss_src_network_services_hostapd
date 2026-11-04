@@ -16819,6 +16819,20 @@ struct mbssid_ie_profiles {
 	u8 end;
 };
 
+
+static u8
+hostapd_rnr_mld_tbtt_info_len(struct hostapd_data *reporting_hapd,
+			      struct hostapd_data *hapd)
+{
+	if (hostapd_is_uhr_enabled(reporting_hapd) &&
+	    hostapd_is_uhr_enabled(hapd) &&
+	    !(hapd->conf->skip_uhr_extn & SKIP_UHR_EXTN_RNR))
+		return RNR_TBTT_INFO_MLD_ECU_LEN;
+
+	return RNR_TBTT_INFO_MLD_LEN;
+}
+
+
 static bool hostapd_skip_rnr(size_t i, struct mbssid_ie_profiles *skip_profiles,
 			     bool ap_mld, u8 tbtt_info_len, bool mld_update,
 			     struct hostapd_data *reporting_hapd,
@@ -16981,9 +16995,8 @@ hostapd_eid_rnr_iface_len(struct hostapd_data *hapd,
 	u8 max_rnr = reporting_hapd->conf->rnr_ie_allowed;
 
 	if (mld_update)
-		tbtt_info_len = hostapd_is_uhr_enabled(hapd) &&
-			!(hapd->conf->skip_uhr_extn & SKIP_UHR_EXTN_RNR) ?
-			RNR_TBTT_INFO_MLD_ECU_LEN : RNR_TBTT_INFO_MLD_LEN;
+		tbtt_info_len = hostapd_rnr_mld_tbtt_info_len(reporting_hapd,
+							      hapd);
 	else
 		tbtt_info_len = RNR_TBTT_INFO_LEN;
 
@@ -17098,9 +17111,8 @@ repeat_rnr_len:
 	 */
 	if (!mld_update && tbtt_info_len == RNR_TBTT_INFO_LEN &&
 	    reporting_ap_mld) {
-		tbtt_info_len = hostapd_is_uhr_enabled(hapd) &&
-			!(hapd->conf->skip_uhr_extn & SKIP_UHR_EXTN_RNR) ?
-			RNR_TBTT_INFO_MLD_ECU_LEN : RNR_TBTT_INFO_MLD_LEN;
+		tbtt_info_len = hostapd_rnr_mld_tbtt_info_len(reporting_hapd,
+							      hapd);
 		goto repeat_rnr_len;
 	}
 
@@ -17646,9 +17658,8 @@ static u8 * hostapd_eid_rnr_iface(struct hostapd_data *hapd,
 	u8 max_rnr = reporting_hapd->conf->rnr_ie_allowed;
 
 	if (mld_update)
-		tbtt_info_len = hostapd_is_uhr_enabled(hapd) &&
-			!(hapd->conf->skip_uhr_extn & SKIP_UHR_EXTN_RNR) ?
-			RNR_TBTT_INFO_MLD_ECU_LEN : RNR_TBTT_INFO_MLD_LEN;
+		tbtt_info_len = hostapd_rnr_mld_tbtt_info_len(reporting_hapd,
+							      hapd);
 	else
 		tbtt_info_len = RNR_TBTT_INFO_LEN;
 
@@ -17767,9 +17778,8 @@ repeat_rnr:
 	 */
 	if (!mld_update && tbtt_info_len == RNR_TBTT_INFO_LEN &&
 	    reporting_ap_mld) {
-		tbtt_info_len = hostapd_is_uhr_enabled(hapd) &&
-			!(hapd->conf->skip_uhr_extn & SKIP_UHR_EXTN_RNR) ?
-			RNR_TBTT_INFO_MLD_ECU_LEN : RNR_TBTT_INFO_MLD_LEN;
+		tbtt_info_len = hostapd_rnr_mld_tbtt_info_len(reporting_hapd,
+							      hapd);
 		goto repeat_rnr;
 	}
 
