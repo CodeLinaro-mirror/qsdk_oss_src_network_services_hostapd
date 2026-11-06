@@ -12754,6 +12754,44 @@ static int hostapd_ctrl_iface_get_rtt_initiator_role(struct hostapd_data *hapd,
 		hapd, reply, reply_size, hapd->conf->rtt_initiator_role);
 }
 
+static int hostapd_ctrl_iface_set_i2r_lmr_feedback_policy(
+	struct hostapd_data *hapd, char *value)
+{
+	char *end = NULL;
+	long policy;
+
+	if (!hapd || !hapd->iconf || !value)
+		return -1;
+
+	errno = 0;
+	policy = strtol(value, &end, 0);
+	if (errno || end == value || *end || policy < 0 || policy > 1) {
+		wpa_printf(MSG_ERROR,
+			   "CTRL: SET_I2R_LMR_FEEDBACK_POLICY: value must be 0 or 1");
+		return -1;
+	}
+
+	if (hostapd_drv_set_i2r_lmr_feedback_policy(hapd, (int) policy)) {
+		wpa_printf(MSG_ERROR,
+			   "CTRL: SET_I2R_LMR_FEEDBACK_POLICY: vendor command failed");
+		return -1;
+	}
+
+	hapd->iconf->i2r_lmr_policy = policy;
+	hapd->i2r_lmr_feedback_policy_fw_sent = true;
+	return ieee802_11_update_beacons(hapd->iface);
+}
+
+static int hostapd_ctrl_iface_get_i2r_lmr_feedback_policy(
+	struct hostapd_data *hapd, char *reply, size_t reply_size)
+{
+	if (!hapd || !hapd->iconf || !reply)
+		return -1;
+
+	return os_snprintf(reply, reply_size, "%d\n",
+			   hapd->iconf->i2r_lmr_policy);
+}
+
 static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 					      char *buf, char *reply,
 					      int reply_size,
@@ -13223,6 +13261,12 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 			reply_len = -1;
 	} else if (os_strcmp(buf, "GET_RTT_INITIATOR_ROLE") == 0) {
 		reply_len = hostapd_ctrl_iface_get_rtt_initiator_role(
+			hapd, reply, reply_size);
+	} else if (os_strncmp(buf, "SET_I2R_LMR_FEEDBACK_POLICY ", 28) == 0) {
+		if (hostapd_ctrl_iface_set_i2r_lmr_feedback_policy(hapd, buf + 28))
+			reply_len = -1;
+	} else if (os_strcmp(buf, "GET_I2R_LMR_FEEDBACK_POLICY") == 0) {
+		reply_len = hostapd_ctrl_iface_get_i2r_lmr_feedback_policy(
 			hapd, reply, reply_size);
 	} else if (os_strncmp(buf, "REQ_BEACON ", 11) == 0) {
 		reply_len = hostapd_ctrl_iface_req_beacon(hapd, buf + 11,

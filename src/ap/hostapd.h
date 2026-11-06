@@ -813,6 +813,7 @@ struct hostapd_data {
 	/* Transient guard: set during SET_RTT_RESPONDER_ROLE runtime update to
 	 * suppress duplicate vendor cmd during the triggered beacon rebuild. */
 	bool rtt_responder_role_fw_sent;
+	bool i2r_lmr_feedback_policy_fw_sent;
 	/* Transient guard: set during SET_RTT_INITIATOR_ROLE runtime update to
 	 * suppress duplicate vendor cmd during the triggered beacon rebuild. */
 	bool rtt_initiator_role_fw_sent;

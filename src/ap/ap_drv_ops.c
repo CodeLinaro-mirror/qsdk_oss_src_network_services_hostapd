@@ -2074,3 +2074,39 @@ int hostapd_drv_set_rtt_initiator_role(struct hostapd_data *hapd, int role)
 	return hostapd_drv_set_rtt_role_common(
 		hapd, role, QCA_WLAN_VENDOR_WIFI_PARAM_RTT_INITIATOR_ROLE);
 }
+
+int hostapd_drv_set_i2r_lmr_feedback_policy(struct hostapd_data *hapd,
+						    int value)
+{
+	u32 security_config = 0;
+	int link_id = -1;
+	int ret;
+
+	if (!hapd->driver || !hapd->driver->notify_iface_state)
+		return -1;
+
+	ret = hapd->driver->notify_iface_state(
+		hapd->drv_priv, OUI_QCA,
+		QCA_NL80211_VENDOR_SUBCMD_SET_WIFI_CONFIGURATION,
+		QCA_WLAN_VENDOR_WIFI_PARAM_I2R_LMR_FEEDBACK_POLICY,
+		(u32)value, link_id, hapd->conf->iface);
+	if (ret)
+		return ret;
+
+	if (hapd->conf->urnm_mfpr == 1)
+		security_config |= BIT(0);
+	if (hapd->conf->ieee80211w != NO_MGMT_FRAME_PROTECTION)
+		security_config |= BIT(1);
+	if (hapd->conf->ieee80211w == MGMT_FRAME_PROTECTION_REQUIRED)
+		security_config |= BIT(2);
+	if (hapd->conf->urnm_mfpr_x20 == 1)
+		security_config |= BIT(3);
+	if (value)
+		security_config |= BIT(4);
+
+	return hapd->driver->notify_iface_state(
+		hapd->drv_priv, OUI_QCA,
+		QCA_NL80211_VENDOR_SUBCMD_SET_WIFI_CONFIGURATION,
+		QCA_WLAN_VENDOR_WIFI_PARAM_11AZ_SECURITY_CONFIG,
+		security_config, link_id, hapd->conf->iface);
+}

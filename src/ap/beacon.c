@@ -4502,6 +4502,22 @@ static void hostapd_apply_rtt_initiator_role(struct hostapd_data *hapd)
 		hapd->rtt_initiator_role_fw_sent = true;
 }
 
+static void hostapd_apply_i2r_lmr_feedback_policy(struct hostapd_data *hapd)
+{
+	int ret;
+
+	if (hapd->i2r_lmr_feedback_policy_fw_sent)
+		return;
+
+	ret = hostapd_drv_set_i2r_lmr_feedback_policy(
+		hapd, hapd->iconf->i2r_lmr_policy);
+	if (ret)
+		wpa_printf(MSG_ERROR,
+			   "Failed to set I2R LMR feedback policy: %d", ret);
+	else
+		hapd->i2r_lmr_feedback_policy_fw_sent = true;
+}
+
 static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
 {
 	struct wpa_driver_ap_params params;
@@ -4932,10 +4948,13 @@ fail2:
 	else {
 		hostapd_apply_rtt_responder_role(hapd);
 		hostapd_apply_rtt_initiator_role(hapd);
+		hostapd_apply_i2r_lmr_feedback_policy(hapd);
+
 		if (hostapd_drv_wnm_tfs_ap_enable(hapd, !!hapd->conf->wnm_tfs))
 			wpa_printf(MSG_WARNING,
 				   "WNM: Failed to %s TFS in driver",
 				   hapd->conf->wnm_tfs ? "enable" : "disable");
+
 		ret = 0;
 	}
 fail1:

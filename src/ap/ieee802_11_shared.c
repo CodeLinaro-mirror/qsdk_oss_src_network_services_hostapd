@@ -659,6 +659,15 @@ u8 * hostapd_eid_ext_capab(struct hostapd_data *hapd, u8 *eid,
 			*pos |= hapd->conf->ext_capa[i];
 		}
 
+		/* I2R LMR Feedback Policy is a runtime policy. Do not allow a
+		 * stale driver capability mask to override the hostapd setting.
+		 */
+		if (i == 12) {
+			*pos &= ~0x02;
+			if (hapd->iconf->i2r_lmr_policy)
+				*pos |= 0x02;
+		}
+
 		/* Clear bits 83 and 22 if EMA and MBSSID are not enabled
 		 * otherwise association fails with some clients */
 		if (i == 10 && hapd->iconf->mbssid < ENHANCED_MBSSID_ENABLED)
@@ -1673,8 +1682,12 @@ u8 * hostapd_eid_rsnxe(struct hostapd_data *hapd, u8 *eid, size_t len,
 
 	if (hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_SEC_LTF_AP)
 		capab |= BIT(WLAN_RSNX_CAPAB_SECURE_LTF);
-	if (hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_SEC_RTT_AP)
+	if (hapd->conf->secure_rtt >= 0) {
+		if (hapd->conf->secure_rtt)
+			capab |= BIT(WLAN_RSNX_CAPAB_SECURE_RTT);
+	} else if (hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_SEC_RTT_AP) {
 		capab |= BIT(WLAN_RSNX_CAPAB_SECURE_RTT);
+	}
 	if (hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_PROT_RANGE_NEG_AP) {
 		if (hapd->conf->urnm_mfpr != 0)
 			capab |= BIT(WLAN_RSNX_CAPAB_URNM_MFPR);

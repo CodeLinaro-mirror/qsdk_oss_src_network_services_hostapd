@@ -83,7 +83,8 @@ static void hostapd_wpa_auth_config_update(struct hostapd_data *hapd,
 
 	_conf->secure_ltf =
 		!!(hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_SEC_LTF_AP);
-	_conf->secure_rtt =
+	_conf->secure_rtt = hapd->conf->secure_rtt >= 0 ?
+		hapd->conf->secure_rtt :
 		!!(hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_SEC_RTT_AP);
 	_conf->prot_range_neg =
 		!!(hapd->iface->drv_flags2 &

@@ -4846,6 +4846,9 @@ enum qca_nl80211_vendor_config_generic_command {
 	 * %QCA_NL80211_VENDOR_SUBCMD_SET_WIFI_CONFIGURATION.
 	 */
 	QCA_WLAN_VENDOR_WIFI_PARAM_RTT_INITIATOR_ROLE = 613,
+	/* I2R LMR feedback policy: 0=requested/on-demand, 1=unsolicited. */
+	QCA_WLAN_VENDOR_WIFI_PARAM_I2R_LMR_FEEDBACK_POLICY = 614,
+	QCA_WLAN_VENDOR_WIFI_PARAM_11AZ_SECURITY_CONFIG = 615,
 };
 
 enum qca_wlan_vendor_iface_mode {

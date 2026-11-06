@@ -5885,6 +5885,8 @@ static int hostapd_config_fill(struct hostapd_config *conf,
 		conf->stationary_ap = atoi(pos);
 	} else if (os_strcmp(buf, "ftm_responder") == 0) {
 		bss->ftm_responder = atoi(pos);
+	} else if (os_strcmp(buf, "secure_rtt") == 0) {
+		bss->secure_rtt = !!atoi(pos);
 	} else if (os_strcmp(buf, "rtt_responder_role") == 0) {
 		char *endp;
 		long int role;

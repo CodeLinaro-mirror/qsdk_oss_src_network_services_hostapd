@@ -1187,6 +1187,8 @@ struct hostapd_bss_config {
 	int rtt_responder_role;
 	/* RTT initiator role; 0 = disabled, 1 = enabled */
 	int rtt_initiator_role;
+	/* Secure RTT RSNXE capability override; -1 uses driver capability. */
+	int secure_rtt;
 
 #ifdef CONFIG_FILS
 	u8 fils_cache_id[FILS_CACHE_ID_LEN];

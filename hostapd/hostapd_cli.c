@@ -2238,6 +2238,24 @@ static int hostapd_cli_cmd_get_rtt_initiator_role(struct wpa_ctrl *ctrl,
 	return wpa_ctrl_command(ctrl, "GET_RTT_INITIATOR_ROLE");
 }
 
+static int hostapd_cli_cmd_set_i2r_lmr_feedback_policy(
+	struct wpa_ctrl *ctrl, int argc, char *argv[])
+{
+	return hostapd_cli_cmd(ctrl, "SET_I2R_LMR_FEEDBACK_POLICY", 1,
+			       argc, argv);
+}
+
+static int hostapd_cli_cmd_get_i2r_lmr_feedback_policy(
+	struct wpa_ctrl *ctrl, int argc, char *argv[])
+{
+	if (argc != 0) {
+		printf("Invalid get_i2r_lmr_feedback_policy: no arguments expected\n");
+		return -1;
+	}
+
+	return wpa_ctrl_command(ctrl, "GET_I2R_LMR_FEEDBACK_POLICY");
+}
+
 
 #ifdef CONFIG_IEEE80211BE
 static int hostapd_cli_cmd_mld_add_link(struct wpa_ctrl *ctrl, int argc,
@@ -4280,6 +4298,12 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
 	  "<0|1> = set RTT initiator role (0=disable, 1=enable)" },
 	{ "get_rtt_initiator_role", hostapd_cli_cmd_get_rtt_initiator_role, NULL,
 	  "= get RTT initiator role" },
+	{ "set_i2r_lmr_feedback_policy",
+	  hostapd_cli_cmd_set_i2r_lmr_feedback_policy, NULL,
+	  "<0|1> = set I2R LMR feedback policy" },
+	{ "get_i2r_lmr_feedback_policy",
+	  hostapd_cli_cmd_get_i2r_lmr_feedback_policy, NULL,
+	  "= get I2R LMR feedback policy" },
 	{ "driver_flags", hostapd_cli_cmd_driver_flags, NULL,
 	  " = show supported driver flags"},
 	{ "driver_flags2", hostapd_cli_cmd_driver_flags2, NULL,

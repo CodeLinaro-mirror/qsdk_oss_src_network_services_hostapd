@@ -752,6 +752,8 @@ int hostapd_drv_get_smd_ctx(struct hostapd_data *hapd, const u8 *sta_addr,
 
 int hostapd_drv_set_rtt_responder_role(struct hostapd_data *hapd, int role);
 int hostapd_drv_set_rtt_initiator_role(struct hostapd_data *hapd, int role);
+int hostapd_drv_set_i2r_lmr_feedback_policy(struct hostapd_data *hapd,
+						    int value);
 
 /**
  * hostapd_drv_set_sta_isolated - Set per-station isolation state
