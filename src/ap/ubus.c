@@ -93,6 +93,11 @@ static void hostapd_ubus_ref_inc(void)
 
 static void hostapd_ubus_ref_dec(void)
 {
+	if (ctx_ref <= 0) {
+		wpa_printf(MSG_ERROR, "ubus context reference underflow");
+		return;
+	}
+
 	ctx_ref--;
 	if (!ctx)
 		return;
@@ -101,8 +106,28 @@ static void hostapd_ubus_ref_dec(void)
 		return;
 
 	uloop_fd_delete(&ctx->sock);
+	eloop_cancel_timeout(ubus_reconnect_timeout, ctx, NULL);
 	ubus_free(ctx);
 	ctx = NULL;
+}
+
+static void hostapd_ubus_remove_local_object(struct ubus_context *ubus_ctx,
+					     struct ubus_object *obj)
+{
+	struct ubus_object *local_obj;
+
+	if (!obj->id)
+		return;
+
+	local_obj = avl_find_element(&ubus_ctx->objects, &obj->id, local_obj, avl);
+
+	if (local_obj != obj) {
+		wpa_printf(MSG_ERROR, "Could not find ubus object %s (id=%u) in local tree",
+			   obj->name, obj->id);
+		return;
+	}
+
+	avl_delete(&ubus_ctx->objects, &obj->avl);
 }
 
 void hostapd_ubus_add_iface(struct hostapd_iface *iface)
@@ -1763,11 +1788,15 @@ void hostapd_ubus_add_bss(struct hostapd_data *hapd)
 {
 	struct ubus_object *obj = &hapd->ubus.obj;
 	char *name;
+	int ret;
 
 #ifdef CONFIG_MESH
 	if (hapd->conf->mesh & MESH_ENABLED)
 		return;
 #endif
+
+	if (obj->id)
+		return;
 
 	if (!hostapd_ubus_init())
 		return;
@@ -1780,7 +1809,16 @@ void hostapd_ubus_add_bss(struct hostapd_data *hapd)
 	obj->type = &bss_object_type;
 	obj->methods = bss_object_type.methods;
 	obj->n_methods = bss_object_type.n_methods;
-	ubus_add_object(ctx, obj);
+	ret = ubus_add_object(ctx, obj);
+	if (ret) {
+		wpa_printf(MSG_ERROR, "Failed to add ubus object %s: %s ,detaching locally",
+			   name, ubus_strerror(ret));
+		hostapd_ubus_remove_local_object(ctx, obj);
+		free(name);
+		memset(obj, 0, sizeof(*obj));
+		return;
+	}
+
 	hostapd_ubus_ref_inc();
 }
 
@@ -1788,6 +1826,7 @@ void hostapd_ubus_free_bss(struct hostapd_data *hapd)
 {
 	struct ubus_object *obj = &hapd->ubus.obj;
 	char *name = (char *) obj->name;
+	int ret;
 
 #ifdef CONFIG_MESH
 	if (hapd->conf->mesh & MESH_ENABLED)
@@ -1800,7 +1839,21 @@ void hostapd_ubus_free_bss(struct hostapd_data *hapd)
 	if (!obj->id)
 		return;
 
-	ubus_remove_object(ctx, obj);
+	ret = ubus_remove_object(ctx, obj);
+
+	if (ret) {
+		wpa_printf(MSG_WARNING, "Failed to remove ubus object %s: %s",
+			   name ? name : "<unnamed>", ubus_strerror(ret));
+
+		/*
+		 * ubus_remove_object() removes the local AVL node only from its
+		 * response callback. If ubusd is unavailable, detach it locally
+		 * before the containing BSS is freed.
+		 */
+		hostapd_ubus_remove_local_object(ctx, obj);
+		obj->id = 0;
+	}
+
 	hostapd_ubus_ref_dec();
 
 	if(name) {
