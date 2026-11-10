@@ -215,6 +215,11 @@ int dfs_update_puncture_source(struct hostapd_iface *iface,
 	int bit;
 	int subchannel_count = bw_mhz / CHWIDTH_20;
 
+	wpa_printf(MSG_DEBUG,
+		   "DFS: puncture source update bw_mhz: %d subchannel_count: %d source: %s",
+		   bw_mhz, subchannel_count,
+		   source == DFS_CHAN_PUNC_USER ? "User Puncture" : "Radar Puncture");
+
 	if (!subchannel_count) {
 		wpa_printf(MSG_ERROR,
 			   "DFS: puncture source update failed (bw=%d)",
