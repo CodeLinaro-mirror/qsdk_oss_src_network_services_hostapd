@@ -18535,6 +18535,211 @@ fail:
 }
 
 
+/*
+ * hostapd_eid_mbssid_elem_split_prof_len - Compute byte length of one MBSSID
+ *     element with split non-TX BSSID profile support.
+ *
+ * @hapd:            TX BSS context.
+ * @frame_type:      Beacon or probe-response frame subtype.
+ * @bss_index:       In/out: starting BSS index; updated to next on return.
+ * @nontx_ie_offset: In/out: IE-buffer split offset; 0 = new profile.
+ * @known_bss:       Known-BSS bitmap to skip already-known BSSes (may be NULL).
+ * @known_bss_len:   Length of @known_bss in bytes.
+ * @num_bss:         Total number of non-TX BSSes.
+ * @bcast_prb_resp:  True if building a broadcast probe response.
+ * @params:          Frame-specific params (probe_resp_params or NULL).
+ * @is_ml_probe:     True if this is a multi-link probe request.
+ *
+ * Return: Element byte length (payload + 2) on success; 0 on failure.
+ */
+static size_t hostapd_eid_mbssid_elem_split_prof_len(struct hostapd_data *hapd,
+						     u32 frame_type, size_t *bss_index,
+						     size_t *nontx_ie_offset,
+						     const u8 *known_bss,
+						     size_t known_bss_len,
+						     size_t num_bss,
+						     bool bcast_prb_resp,
+						     void *params, bool is_ml_probe)
+{
+	struct hostapd_data *tx_bss = hostapd_mbssid_get_tx_bss(hapd);
+	struct hostapd_multi_mbssid_group *group;
+	size_t len, i;
+
+	if (!tx_bss)
+		return 0;
+
+	group = tx_bss->mbssid_group;
+
+	/*
+	 * 1 octet for the MaxBSSID Indicator field.
+	 * EID and Length octets (+2) are added at the end.
+	 */
+	len = 1;
+
+	for (i = *bss_index; i < num_bss; i++) {
+		struct hostapd_data *bss;
+		size_t nontx_fixed_len, profile_buf_len, available, full_len;
+		size_t available_for_var, opt_rem, prefix;
+		u8 *profile_buf = NULL;
+		bool profile_is_cached = false;
+
+		if (tx_bss->iconf->mbssid == MULTI_MBSSID_GROUP_ENABLED)
+			bss = hostapd_get_multi_group_bss(tx_bss->mbssid_group, i);
+		else
+			bss = tx_bss->iface->bss[i];
+
+		if (!bss || bss == tx_bss || !bss->conf ||
+		    !bss->started || !bss->beacon_set_done ||
+		    mbssid_known_bss(i, known_bss, known_bss_len))
+			continue;
+
+		/* Fixed-size part of the Non-TX BSSID profile subelement */
+		nontx_fixed_len = hostapd_eid_mbssid_nontx_fixed_len(
+			bss, hapd, frame_type);
+
+		if (*nontx_ie_offset > 0 &&
+		    group && group->mbssid_split_cache_buf &&
+		    group->mbssid_split_cache_bss_idx == i) {
+			profile_buf = group->mbssid_split_cache_buf;
+			profile_buf_len = group->mbssid_split_cache_buf_len;
+			profile_is_cached = true;
+		} else {
+			if (group && group->mbssid_split_cache_buf)
+				hostapd_mbssid_clear_split_cache(group);
+
+			/*
+			 * Build the complete flat variable buffer:
+			 *   optional IEs | ML IE | WMM+vendor IEs | NI IE
+			 */
+			profile_buf = hostapd_mbssid_build_profile_buf(
+				bss, hapd, params, frame_type, bcast_prb_resp,
+				is_ml_probe, &profile_buf_len, i, NULL);
+			if (!profile_buf) {
+				wpa_printf(MSG_ERROR, "Unable to build MBSSID optional IEs for %s",
+					   bss->conf->iface);
+				return 0;
+			}
+		}
+		available = 255 - len;
+
+		if (*nontx_ie_offset > 0) {
+			/*
+			 * Continuation segment: only the BSSID Profile
+			 * subelement header (EID 0x00 + Length = 2 bytes)
+			 */
+			size_t cont_fixed = 2;
+
+			if (cont_fixed > available) {
+				if (!profile_is_cached)
+					os_free(profile_buf);
+				break;
+			}
+
+			available -= cont_fixed;
+			opt_rem = (profile_buf_len > *nontx_ie_offset) ?
+				  profile_buf_len - *nontx_ie_offset : 0;
+
+			if (opt_rem <= available) {
+				/* All remaining flat-buffer IEs fit */
+				len += cont_fixed + opt_rem;
+				*nontx_ie_offset = 0;
+				hostapd_mbssid_clear_split_cache(group);
+				if (!profile_is_cached)
+					os_free(profile_buf);
+				continue;
+			}
+
+			/* Find the largest IE-boundary prefix that fits */
+			prefix = profile_buf ?
+				 hostapd_mbssid_ie_prefix_len(
+					profile_buf + *nontx_ie_offset,
+					opt_rem, available) : 0;
+
+			if (prefix > 0) {
+				len += cont_fixed + prefix;
+				*nontx_ie_offset += prefix;
+
+				if (!profile_is_cached && group) {
+					group->mbssid_split_cache_buf = profile_buf;
+					group->mbssid_split_cache_buf_len = profile_buf_len;
+					group->mbssid_split_cache_bss_idx = i;
+					profile_buf = NULL;
+				} else if (!profile_is_cached) {
+					os_free(profile_buf);
+				}
+			} else {
+				wpa_printf(MSG_ERROR,
+					   "MBSSID: single IE too large in "
+					   "continuation for %s "
+					   "(avail=%zu opt_rem=%zu)",
+					   bss->conf->iface, available, opt_rem);
+				*nontx_ie_offset = 0;
+				hostapd_mbssid_clear_split_cache(group);
+				if (!profile_is_cached)
+					os_free(profile_buf);
+				return 0;
+			}
+			break;
+		}
+
+		/* ---- New BSS (nontx_ie_offset == 0) ---- */
+		full_len = nontx_fixed_len + profile_buf_len;
+
+		if (full_len <= available) {
+			len += full_len;
+			os_free(profile_buf);
+			continue;
+		}
+
+		if (nontx_fixed_len > available) {
+			os_free(profile_buf);
+			break;
+		}
+
+		available_for_var = available - nontx_fixed_len;
+
+		if (profile_buf_len == 0) {
+			os_free(profile_buf);
+			if (len == 1)
+				continue; /* skip BSS */
+			break;
+		}
+
+		/* Find largest IE-boundary prefix that fits */
+		prefix = profile_buf ?
+			 hostapd_mbssid_ie_prefix_len(
+				profile_buf, profile_buf_len,
+				available_for_var) : 0;
+
+		if (prefix == 0) {
+			wpa_printf(MSG_ERROR,
+				   "MBSSID: cannot fit any var IE "
+				   "for %s (fixed=%zu avail=%zu)",
+				   bss->conf->iface, nontx_fixed_len,
+				   available_for_var);
+			os_free(profile_buf);
+			return 0;
+		}
+
+		len += nontx_fixed_len + prefix;
+		*nontx_ie_offset = prefix;
+
+		if (group) {
+			group->mbssid_split_cache_buf = profile_buf;
+			group->mbssid_split_cache_buf_len = profile_buf_len;
+			group->mbssid_split_cache_bss_idx = i;
+			profile_buf = NULL;
+		} else {
+			os_free(profile_buf);
+		}
+		break;
+	}
+	*bss_index = i;
+
+	/* Add 2 octets for EID + Length fields */
+	return len + 2;
+}
+
 static size_t hostapd_eid_mbssid_elem_len(struct hostapd_data *hapd,
 					  u32 frame_type, size_t *bss_index,
 					  const u8 *known_bss,
@@ -18819,6 +19024,282 @@ void hostapd_eid_update_cu_info(struct hostapd_data *hapd, u16 *elemid_modified,
 	}
 }
 #endif
+
+/**
+ * hostapd_eid_mbssid_split_prof_elem - Write one MBSSID element into the
+ *     frame buffer, splitting non-TX profiles at IE boundaries if needed.
+ *
+ * @hapd:                TX BSS context.
+ * @eid:                 Current write position in the output buffer.
+ * @end:                 One past the end of the output buffer.
+ * @frame_type:          Beacon or probe-response frame subtype.
+ * @max_bssid_indicator: MaxBSSID Indicator value for the element header.
+ * @bss_index:           In/out: starting BSS index; updated to next on return.
+ * @nontx_ie_offset:     In/out: IE-buffer split offset; 0 = new profile.
+ * @elem_count:          MBSSID element count for DTIM period alignment.
+ * @known_bss:           Known-BSS bitmap to skip already-known BSSes (may be NULL).
+ * @known_bss_len:       Length of @known_bss in bytes.
+ * @elemid_modified_bmap: Bitmap updated with modified element IDs (CU tracking).
+ * @num_bss:             Total number of non-TX BSSes.
+ * @bcast_prb_resp:      True if building a broadcast probe response.
+ * @params:              Frame-specific params (probe_resp_params or NULL).
+ * @is_ml_probe:         True if this is a multi-link probe request.
+ *
+ * Return: Updated write pointer past the written element on success;
+ *         unchanged @eid if TX BSS is not found.
+ */
+static u8 * hostapd_eid_mbssid_split_prof_elem(struct hostapd_data *hapd, u8 *eid, u8 *end,
+					       u32 frame_type, u8 max_bssid_indicator,
+					       size_t *bss_index, size_t *nontx_ie_offset,
+					       u8 elem_count, const u8 *known_bss,
+					       size_t known_bss_len, u32 *elemid_modified_bmap,
+					       size_t num_bss, bool bcast_prb_resp, void *params,
+					       bool is_ml_probe)
+{
+	struct hostapd_data *tx_bss = hostapd_mbssid_get_tx_bss(hapd);
+	struct hostapd_multi_mbssid_group *group;
+	u8 *eid_len_offset, *max_bssid_indicator_offset;
+	size_t i;
+
+	if (!tx_bss)
+		return eid;
+
+	group = tx_bss->mbssid_group;
+
+	*eid++ = WLAN_EID_MULTIPLE_BSSID;
+	eid_len_offset = eid++;
+	max_bssid_indicator_offset = eid++;
+
+	for (i = *bss_index; i < num_bss; i++) {
+		struct hostapd_data *bss;
+		struct hostapd_bss_config *conf;
+		u8 *eid_len_pos, *nontx_bss_start = eid;
+		u16 capab_info;
+		size_t profile_buf_len = 0;
+		u8 *profile_buf = NULL;
+		bool profile_is_cached = false;
+
+		if (tx_bss->iconf->mbssid == MULTI_MBSSID_GROUP_ENABLED)
+			bss = hostapd_get_multi_group_bss(tx_bss->mbssid_group, i);
+		else
+			bss = tx_bss->iface->bss[i];
+
+		if (!bss || bss == tx_bss || !bss->conf ||
+		    !bss->started || !bss->beacon_set_done ||
+		    mbssid_known_bss(i, known_bss, known_bss_len))
+			continue;
+
+		conf = bss->conf;
+
+		if (*nontx_ie_offset > 0 &&
+		    group && group->mbssid_split_cache_buf &&
+		    group->mbssid_split_cache_bss_idx == i) {
+			profile_buf = group->mbssid_split_cache_buf;
+			profile_buf_len = group->mbssid_split_cache_buf_len;
+			profile_is_cached = true;
+		} else {
+			if (group && group->mbssid_split_cache_buf)
+				hostapd_mbssid_clear_split_cache(group);
+
+			/*
+			 * Build the complete flat profile buffer:
+			 *   optional IEs | ML IE | WMM+vendor IEs | NI IE
+			 */
+			profile_buf = hostapd_mbssid_build_profile_buf(
+				bss, hapd, params, frame_type,
+				bcast_prb_resp, is_ml_probe,
+				&profile_buf_len,
+				i, elemid_modified_bmap);
+		}
+
+		*eid++ = WLAN_MBSSID_SUBELEMENT_NONTRANSMITTED_BSSID_PROFILE;
+		eid_len_pos = eid++;
+
+		if (*nontx_ie_offset > 0) {
+			/* Continuation */
+		} else {
+			/* New BSS: full fixed fields */
+			capab_info = hostapd_own_capab_info(bss);
+			*eid++ = WLAN_EID_NONTRANSMITTED_BSSID_CAPA;
+			*eid++ = sizeof(capab_info);
+#ifdef CONFIG_QCN_EXTN
+			if (!hostapd_is_repurpose_disabled_11be_extn(bss->conf))
+#endif /* CONFIG_QCN_EXTN */
+			if (bss->conf->mld_ap && bss->rx_cu_param.critical_flag)
+				capab_info |= WLAN_CAPABILITY_PBCC;
+			if (hostapd_is_uhr_enabled(bss) &&
+			    bss->rx_ecu_param.critical_update)
+				capab_info |= WLAN_CAPABILITY_ECU;
+			WPA_PUT_LE16(eid, capab_info);
+			eid += sizeof(capab_info);
+
+			*eid++ = WLAN_EID_SSID;
+			if (!conf->ignore_broadcast_ssid ||
+			    (frame_type == WLAN_FC_STYPE_PROBE_RESP && bss == hapd)) {
+				*eid++ = conf->ssid.ssid_len;
+				os_memcpy(eid, conf->ssid.ssid, conf->ssid.ssid_len);
+				eid += conf->ssid.ssid_len;
+			} else if (conf->ignore_broadcast_ssid == 2) {
+				*eid++ = conf->ssid.ssid_len;
+				os_memset(eid, 0, conf->ssid.ssid_len);
+				eid += conf->ssid.ssid_len;
+			} else {
+				*eid++ = 0;
+			}
+
+			*eid++ = WLAN_EID_MULTIPLE_BSSID_INDEX;
+			if (frame_type == WLAN_FC_STYPE_BEACON) {
+				*eid++ = 3;
+				*eid++ = bss->mbssid_idx;
+				if (hapd->iconf->mbssid == ENHANCED_MBSSID_ENABLED &&
+				    (conf->dtim_period % elem_count))
+					conf->dtim_period = elem_count;
+				*eid++ = conf->dtim_period;
+				*eid++ = 0; /* DTIM Count */
+			} else {
+				*eid++ = 1;
+				*eid++ = bss->mbssid_idx;
+			}
+		}
+
+		if (*nontx_ie_offset > 0) {
+			/* Continuation segment */
+			size_t opt_rem =
+				(profile_buf &&
+				 profile_buf_len > *nontx_ie_offset) ?
+				profile_buf_len - *nontx_ie_offset : 0;
+			size_t avail =
+				255 - ((eid - eid_len_offset) - 1);
+
+			if (opt_rem <= avail) {
+				/* All remaining IEs fit */
+				if (profile_buf && opt_rem > 0) {
+					os_memcpy(eid,
+						  profile_buf +
+						  *nontx_ie_offset,
+						  opt_rem);
+					eid += opt_rem;
+				}
+				*nontx_ie_offset = 0;
+				hostapd_mbssid_clear_split_cache(group);
+				if (!profile_is_cached)
+					os_free(profile_buf);
+			} else {
+				/* Partial: find largest IE boundary */
+				size_t prefix =
+					(profile_buf && opt_rem > 0) ?
+					hostapd_mbssid_ie_prefix_len(
+						profile_buf +
+						*nontx_ie_offset,
+						opt_rem, avail) : 0;
+
+				if (profile_buf && prefix > 0) {
+					os_memcpy(eid,
+						  profile_buf +
+						  *nontx_ie_offset,
+						  prefix);
+					eid += prefix;
+				}
+				*nontx_ie_offset += prefix;
+				*eid_len_pos = (eid - eid_len_pos) - 1;
+
+				if (!profile_is_cached && prefix > 0 && group) {
+					group->mbssid_split_cache_buf = profile_buf;
+					group->mbssid_split_cache_buf_len = profile_buf_len;
+					group->mbssid_split_cache_bss_idx = i;
+					profile_buf = NULL;
+				} else if (!profile_is_cached) {
+					os_free(profile_buf);
+				}
+				if (((eid - eid_len_offset) - 1) > 255)
+					eid = nontx_bss_start;
+				break;
+			}
+		} else {
+			/* New BSS */
+			if (profile_buf && profile_buf_len > 0) {
+				size_t cur_payload =
+					(eid - eid_len_offset) - 1;
+
+				/* Guard against size_t underflow: the
+				 * pre-check above ensures fixed fields fit,
+				 * but be defensive here as well. */
+				if (cur_payload > 255) {
+					eid = nontx_bss_start;
+					os_free(profile_buf);
+					break;
+				}
+
+				size_t remaining = 255 - cur_payload;
+
+				if (profile_buf_len <= remaining) {
+					/* All IEs fit */
+					os_memcpy(eid, profile_buf,
+						  profile_buf_len);
+					eid += profile_buf_len;
+					os_free(profile_buf);
+				} else {
+					/* Split at IE boundary */
+					size_t prefix =
+						hostapd_mbssid_ie_prefix_len(
+							profile_buf,
+							profile_buf_len,
+							remaining);
+
+					if (prefix == 0 &&
+					    cur_payload > 1) {
+						eid = nontx_bss_start;
+						os_free(profile_buf);
+						break;
+					}
+					if (prefix > 0) {
+						os_memcpy(eid,
+							  profile_buf,
+							  prefix);
+						eid += prefix;
+					}
+					*nontx_ie_offset = prefix;
+					*eid_len_pos =
+						(eid - eid_len_pos) - 1;
+
+					if (group) {
+						group->mbssid_split_cache_buf = profile_buf;
+						group->mbssid_split_cache_buf_len = profile_buf_len;
+						group->mbssid_split_cache_bss_idx = i;
+						profile_buf = NULL;
+					} else {
+						os_free(profile_buf);
+					}
+					if (((eid - eid_len_offset) - 1)
+					    > 255)
+						eid = nontx_bss_start;
+					break;
+				}
+			} else {
+				os_free(profile_buf);
+			}
+		}
+
+		*eid_len_pos = (eid - eid_len_pos) - 1;
+
+		if (((eid - eid_len_offset) - 1) > 255) {
+			wpa_printf(MSG_ERROR,
+				   "MBSSID build: overflow! iface=%s bss_idx=%zu "
+				   "payload=%zu nontx_ie_off=%zu — rolling back",
+				   hapd->conf->iface, i,
+				   (size_t)((eid - eid_len_offset) - 1),
+				   *nontx_ie_offset);
+			eid = nontx_bss_start;
+			break;
+		}
+	}
+	*bss_index = i;
+	*max_bssid_indicator_offset = max_bssid_indicator;
+	if (*max_bssid_indicator_offset < 1)
+		*max_bssid_indicator_offset = 1;
+	*eid_len_offset = (eid - eid_len_offset) - 1;
+	return eid;
+}
 
 static u8 * hostapd_eid_mbssid_elem(struct hostapd_data *hapd, u8 *eid, u8 *end,
 				    u32 frame_type, u8 max_bssid_indicator,
