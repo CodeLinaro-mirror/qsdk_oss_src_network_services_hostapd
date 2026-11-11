@@ -1204,6 +1204,8 @@ void wpa_supplicant_set_state(struct wpa_supplicant *wpa_s,
 	}
 
 	if (state == WPA_COMPLETED) {
+		if (old_state != WPA_COMPLETED)
+			wpa_bssid_ignore_clear_connected_links(wpa_s);
 		wpas_connect_work_done(wpa_s);
 		/* Reinitialize normal_scan counter */
 		wpa_s->normal_scans = 0;

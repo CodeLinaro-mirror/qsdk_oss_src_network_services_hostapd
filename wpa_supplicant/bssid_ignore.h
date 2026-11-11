@@ -28,6 +28,7 @@ int wpa_bssid_ignore_add(struct wpa_supplicant *wpa_s, const u8 *bssid);
 int wpa_bssid_ignore_del(struct wpa_supplicant *wpa_s, const u8 *bssid);
 int wpa_bssid_ignore_is_listed(struct wpa_supplicant *wpa_s, const u8 *bssid);
 void wpa_bssid_ignore_clear(struct wpa_supplicant *wpa_s);
+void wpa_bssid_ignore_clear_connected_links(struct wpa_supplicant *wpa_s);
 void wpa_bssid_ignore_update(struct wpa_supplicant *wpa_s);
 
 #endif /* BSSID_IGNORE_H */
