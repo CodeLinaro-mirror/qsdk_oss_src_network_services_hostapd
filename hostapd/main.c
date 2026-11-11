@@ -21,6 +21,7 @@
 #include "common/version.h"
 #include "common/dpp.h"
 #include "common/proc_coord.h"
+#include "common/qca-vendor.h"
 #include "drivers/driver.h"
 #include "eap_server/eap.h"
 #include "eap_server/tncs.h"
@@ -935,6 +936,12 @@ int main(int argc, char *argv[])
 #endif
 
 	os_memset(&interfaces, 0, sizeof(interfaces));
+
+#ifdef CONFIG_QCN_EXTN
+	interfaces.interfaces_extn.ssr_in_progress =
+		QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE_INVALID;
+#endif /* CONFIG_QCN_EXTN */
+
 	interfaces.reload_config = hostapd_reload_config;
 	interfaces.config_read_cb = hostapd_config_read;
 	interfaces.for_each_interface = hostapd_for_each_interface;

@@ -1202,6 +1202,8 @@ void hostapd_event_sta_low_ack(struct hostapd_data *hapd, const u8 *addr,
 {
 	struct sta_info *sta = ap_get_sta(hapd, addr);
 	u32 reason = WLAN_REASON_DISASSOC_LOW_ACK;
+	u8 ssr_in_progress =
+		QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE_INVALID;
 
 #ifdef CONFIG_IEEE80211BE
 	struct hostapd_data *orig_hapd = hapd;
@@ -1218,20 +1220,35 @@ void hostapd_event_sta_low_ack(struct hostapd_data *hapd, const u8 *addr,
 	}
 #endif /* CONFIG_IEEE80211BE */
 
-	if (!sta || (!hapd->conf->disassoc_low_ack && num_packets != 0xFFFF) ||
+#ifdef CONFIG_QCN_EXTN
+	if (hapd && hapd->iface && hapd->iface->interfaces)
+		ssr_in_progress =
+			hapd->iface->interfaces->interfaces_extn.ssr_in_progress;
+#endif /* CONFIG_QCN_EXTN */
+
+	if (!sta || (!hapd->conf->disassoc_low_ack &&
+		     num_packets != HOSTAPD_DISASSOC_ALL) ||
 	    sta->agreed_to_steer ||
 	    (sta->auth_alg == WLAN_AUTH_FT && sta->ft_re_add &&
-	     num_packets == 0xFFFF))
+	     num_packets == HOSTAPD_DISASSOC_ALL))
 		return;
 
-	if (num_packets == 0xFFFF)
+	if (num_packets == HOSTAPD_DISASSOC_ALL)
 		reason = WLAN_REASON_UNSPECIFIED;
 
 	hostapd_logger(hapd, addr, HOSTAPD_MODULE_IEEE80211,
 		       HOSTAPD_LEVEL_INFO,
 		       "disconnected due to excessive missing ACKs");
-	hostapd_drv_sta_disassoc(hapd, addr, reason);
-	ap_sta_disassociate(hapd, sta, reason);
+
+	if (num_packets == HOSTAPD_DISASSOC_ALL &&
+	    ssr_in_progress == QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE2) {
+		wpa_printf(MSG_DEBUG, "FW in mode2 recovery, deauth STA");
+		hostapd_drv_sta_deauth(hapd, addr, WLAN_REASON_UNSPECIFIED);
+		ap_sta_deauthenticate(hapd, sta, WLAN_REASON_UNSPECIFIED);
+	} else {
+		hostapd_drv_sta_disassoc(hapd, addr, reason);
+		ap_sta_disassociate(hapd, sta, reason);
+	}
 }
 
 

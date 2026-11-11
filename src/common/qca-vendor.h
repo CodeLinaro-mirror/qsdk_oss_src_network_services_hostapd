@@ -27290,6 +27290,10 @@ enum qca_wlan_vendor_attr_rx_pkt_protocol_tag {
  *     Mandatory attribute (u8) representing the radio index (RADIO_IDX)
  *     identifying the radio interface where the crash or recovery event occurred.
  *
+ * @QCA_WLAN_VENDOR_FW_RECOVERY_MODE:
+ *    attribute (u8)  representing current recovery mode enabled on driver.
+ *    defined in enum qca_nl80211_vendor_fw_recovery_mode.
+ *
  * @QCA_VENDOR_ATTR_FW_RECOVERY_AFTER_LAST:
  *     Internal marker for the end of attributes.
  *
@@ -27301,6 +27305,7 @@ enum qca_nl80211_vendor_fw_recovery_attr {
 	QCA_VENDOR_ATTR_FW_RECOVERY_EVENT_TYPE = 1,
 	QCA_WLAN_VENDOR_FW_RECOVERY_HW_LINK_ID = 2,
 	QCA_WLAN_VENDOR_FW_RECOVERY_RADIO_IDX = 3,
+	QCA_WLAN_VENDOR_FW_RECOVERY_MODE = 4,
 	QCA_VENDOR_ATTR_FW_RECOVERY_AFTER_LAST,
 	QCA_VENDOR_ATTR_FW_RECOVERY_MAX = QCA_VENDOR_ATTR_FW_RECOVERY_AFTER_LAST - 1,
 };
@@ -27334,6 +27339,14 @@ enum qca_nl80211_vendor_fw_recovery_event_type {
 	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_DUMP_READY = 2,
 	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_DUMP_COMPLETED = 3,
 	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_FW_ASSERT = 4,
+};
+
+enum qca_nl80211_vendor_fw_recovery_mode {
+	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE_INVALID = 0xff,
+	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE0 = 1,
+	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE1 = 2,
+	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE2 = 3,
+	QCA_NL80211_VENDOR_FW_RECOVERY_EVENT_RECOVERY_MODE3 = 4,
 };
 
 enum qca_nl_afc_event_type {
