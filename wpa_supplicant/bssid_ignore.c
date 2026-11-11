@@ -182,6 +182,23 @@ void wpa_bssid_ignore_clear(struct wpa_supplicant *wpa_s)
 }
 
 
+void wpa_bssid_ignore_clear_connected_links(struct wpa_supplicant *wpa_s)
+{
+	int link_index;
+
+	if (!wpa_s)
+		return;
+
+	for_each_link(wpa_s->valid_links, link_index) {
+		if ((wpa_s->ap_rejected_links & BIT(link_index)) ||
+		    is_zero_ether_addr(wpa_s->links[link_index].bssid))
+			continue;
+
+		wpa_bssid_ignore_del(wpa_s, wpa_s->links[link_index].bssid);
+	}
+}
+
+
 /**
  * wpa_bssid_ignore_update - Update the entries in the ignore list,
  * deleting entries that have been expired for over an hour.
