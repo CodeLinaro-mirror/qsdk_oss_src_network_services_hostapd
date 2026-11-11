@@ -2223,8 +2223,11 @@ static int hostapd_cli_cmd_mld_add_link(struct wpa_ctrl *ctrl, int argc,
 	return hostapd_cli_cmd(ctrl, "MLD_ADD_LINK", 1, argc, argv);
 }
 
+#endif /* CONFIG_IEEE80211BE */
+
+
 static int hostapd_cli_cmd_chain_mask(struct wpa_ctrl *ctrl, int argc,
-					     char *argv[])
+				      char *argv[])
 {
 	return hostapd_cli_cmd(ctrl, "CHAIN_MASK", 2, argc, argv);
 }
@@ -2234,7 +2237,6 @@ static int hostapd_cli_cmd_get_chain_mask(struct wpa_ctrl *ctrl, int argc,
 {
 	return wpa_ctrl_command(ctrl, "GET_CHAIN_MASK");
 }
-#endif
 
 
 static int hostapd_cli_cmd_driver_flags(struct wpa_ctrl *ctrl, int argc,

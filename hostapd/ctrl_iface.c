@@ -8268,43 +8268,52 @@ static int hostapd_ctrl_iface_stop_mld(struct hostapd_data *hapd)
 	return stop_err;
 }
 
+#endif /* CONFIG_IEEE80211BE */
 
-static int hostapd_ctrl_set_tx_rx_chain_mask(struct hostapd_data *hapd,
-						     char *cmd)
+
+static int hostapd_ctrl_set_tx_rx_chain_mask(struct hostapd_data *hapd, char *cmd,
+					    char *buf, size_t buflen)
 {
 	int ret = -1;
-	u32 tx_ant, rx_ant;
-	u8 radio_idx = NL80211_WIPHY_RADIO_ID_MAX;
+	uint32_t tx_ant, rx_ant;
+	uint8_t radio_idx = NL80211_WIPHY_RADIO_ID_MAX;
 	char *ptr, *endptr;
 
 	if ((!hapd->started) || (hapd->iface->state != HAPD_IFACE_ENABLED)) {
-		wpa_printf(MSG_ERROR, "Interface is not UP.");
-		return -1;
+		wpa_printf(MSG_ERROR, "Interface is not UP.\n");
+		return ret;
 	}
 
-	tx_ant = (u32) strtol(cmd, &ptr, 10);
+	tx_ant = (uint32_t)strtol(cmd, &ptr, 10);
 	if (ptr == cmd) {
 		wpa_printf(MSG_ERROR, "Invalid argument given.\n");
 		return ret;
 	}
 
-	rx_ant = (u32) strtol(ptr, &endptr, 10);
+	rx_ant = (uint32_t)strtol(ptr, &endptr, 10);
 	if (ptr == endptr) {
 		wpa_printf(MSG_ERROR, "Invalid argument given.\n");
 		return ret;
 	}
-	if (!tx_ant)
-		tx_ant = 0xffffffff;
-	if (!rx_ant)
-		rx_ant = 0xffffffff;
 
 	if (hapd->iface->num_multi_hws && hapd->iface->current_hw_info)
 		radio_idx = hapd->iface->current_hw_info->hw_idx;
 
-	if (!hapd->driver || !hapd->driver->set_chain_mask)
+	/* Set tx_ant and rx_ant values to max so that driver
+	 * can move tx_ant and rx_ant to max supported values
+	 */
+
+	if (tx_ant == 0)
+		tx_ant = 0xffffffff;
+	if (rx_ant == 0)
+		rx_ant = 0xffffffff;
+
+	if (hapd->driver == NULL || hapd->driver->set_chain_mask == NULL) {
+		wpa_printf(MSG_ERROR, "Set chain mask not found.\n");
 		return -1;
-	ret = hapd->driver->set_chain_mask(hapd->drv_priv, radio_idx,
-					  tx_ant, rx_ant);
+	}
+	ret = hapd->driver->set_chain_mask(hapd->drv_priv, radio_idx, tx_ant, rx_ant);
+
 	if (ret)
 		wpa_printf(MSG_ERROR, "Failed to set chain mask.\n");
 
@@ -8344,6 +8353,7 @@ static int hostapd_ctrl_get_chain_mask(struct hostapd_data *hapd,
 #endif /* CONFIG_DRIVER_NL80211 */
 
 
+#ifdef CONFIG_IEEE80211BE
 static int hostapd_ctrl_iface_link_remove(struct hostapd_data *hapd, char *cmd)
 {
 	u32 count = atoi(cmd);
@@ -13311,11 +13321,6 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 	} else if (os_strcmp(buf, "SHOW_ISOLATED_STA") == 0) {
 		reply_len = hostapd_ctrl_iface_show_isolated_sta(hapd,
 								reply, reply_size);
-	} else if (os_strncmp(buf, "CHAIN_MASK ", 11) == 0) {
-		if (hostapd_ctrl_set_tx_rx_chain_mask(hapd, buf + 11))
-			reply_len = -1;
-	} else if (os_strcmp(buf, "GET_CHAIN_MASK") == 0) {
-		reply_len = hostapd_ctrl_get_chain_mask(hapd, reply, reply_size);
 #ifdef CONFIG_QCN_EXTN
 	} else if (os_strncmp(buf, "AFC ", 4) == 0) {
 		reply_len = hostapd_afc_handle_cli(hapd, buf + 4,
@@ -13328,6 +13333,12 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 			reply_len = -1;
 #endif /* CONFIG_TESTING_OPTIONS */
 #endif /* CONFIG_IEEE80211BE */
+	} else if (os_strncmp(buf, "CHAIN_MASK ", 11) == 0) {
+		if (hostapd_ctrl_set_tx_rx_chain_mask(hapd, buf + 11,
+						     reply, reply_size))
+			reply_len = -1;
+	} else if (os_strcmp(buf, "GET_CHAIN_MASK") == 0) {
+		reply_len = hostapd_ctrl_get_chain_mask(hapd, reply, reply_size);
 #ifdef CONFIG_SAE
 	} else if (os_strncmp(buf, "SAE_PASSWORD_BIND ", 18) == 0) {
 		if (hostapd_ctrl_iface_sae_password_bind(hapd, buf + 18))
