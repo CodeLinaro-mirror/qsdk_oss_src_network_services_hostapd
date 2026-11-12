@@ -9023,6 +9023,10 @@ refresh_beacon:
 void hostapd_new_assoc_sta(struct hostapd_data *hapd, struct sta_info *sta,
 			   int reassoc)
 {
+#ifdef CONFIG_ENC_ASSOC
+	bool roam_sta = false;
+#endif /* CONFIG_ENC_ASSOC */
+
 	if (hapd->tkip_countermeasures) {
 		hostapd_drv_sta_deauth(hapd, sta->addr,
 				       WLAN_REASON_MICHAEL_MIC_FAILURE);
@@ -9084,8 +9088,12 @@ void hostapd_new_assoc_sta(struct hostapd_data *hapd, struct sta_info *sta,
 	/* Start IEEE 802.1X authentication process for new stations */
 	ieee802_1x_new_station(hapd, sta);
 
+#if defined(CONFIG_IEEE80211BN) && defined(CONFIG_ENC_ASSOC)
+	roam_sta = sta->smd_info.roam_sta;
+#endif /* CONFIG_IEEE80211BN && CONFIG_ENC_ASSOC */
+
 #ifdef CONFIG_ENC_ASSOC
-		if (ap_sta_is_epp(sta) && sta->wpa_sm) {
+		if (ap_sta_is_epp(sta) && sta->wpa_sm && !roam_sta) {
 			const struct wpa_ptk *ptk;
 			const u8 *pmk;
 			size_t pmk_len;
