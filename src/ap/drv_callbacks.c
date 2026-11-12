@@ -4338,10 +4338,11 @@ static void hostapd_update_link_removal_field(struct hostapd_data *hapd,
 		 * to update all the entries properly
 		 */
 		if (is_6g) {
-			if (!iface && interfaces->count > 0)
-				hostapd_refresh_all_iface_beacons(interfaces->iface[0]);
-			else
+			if (iface) {
 				hostapd_refresh_other_iface_beacons(iface);
+			} else if (interfaces->count > 0) {
+				hostapd_refresh_all_iface_beacons(interfaces->iface[0]);
+			}
 		} else if (phapd && phapd != hapd) {
 			/* Refresh all partner beacons.
 			 * Skip when phapd == hapd: that means hapd was the only
