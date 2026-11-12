@@ -1069,15 +1069,39 @@ int wpa_reconfig(struct wpa_authenticator *wpa_auth,
 		 struct wpa_auth_config *conf)
 {
 	struct wpa_group *group;
+	int old_group_rekey;
 
 	if (!wpa_auth)
 		return 0;
 
+	old_group_rekey = wpa_auth->conf.wpa_group_rekey;
 	wpa_auth_free_conf(&wpa_auth->conf);
 	os_memcpy(&wpa_auth->conf, conf, sizeof(*conf));
 	if (wpa_auth_gen_wpa_ie(wpa_auth)) {
 		wpa_printf(MSG_ERROR, "Could not generate WPA IE.");
 		return -1;
+	}
+
+	/*
+	 * The GTK rekey eloop timeout was scheduled using the previous
+	 * wpa_group_rekey value and is not automatically updated by the
+	 * os_memcpy() above. If the interval changed, cancel the pending
+	 * timeout (if this authenticator owns it) and reschedule using the
+	 * new interval starting from now; otherwise it would keep firing
+	 * based on the stale interval until it next expires.
+	 */
+#ifdef CONFIG_IEEE80211BE
+	if (wpa_auth->conf.wpa_group_rekey != old_group_rekey &&
+	    (!wpa_auth->is_ml || wpa_auth->primary_auth)) {
+#else /* CONFIG_IEEE80211BE */
+	if (wpa_auth->conf.wpa_group_rekey != old_group_rekey) {
+#endif /* CONFIG_IEEE80211BE */
+		eloop_cancel_timeout(wpa_rekey_gtk, wpa_auth, NULL);
+		if (wpa_auth->conf.wpa_group_rekey) {
+			eloop_register_timeout(wpa_auth->conf.wpa_group_rekey,
+						0, wpa_rekey_gtk, wpa_auth,
+						NULL);
+		}
 	}
 
 	/*
