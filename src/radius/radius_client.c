@@ -2277,7 +2277,7 @@ int radius_client_get_mib(struct radius_client_data *radius, char *buf,
 	struct hostapd_radius_servers *conf;
 	int i;
 	struct hostapd_radius_server *serv;
-	int count = 0;
+	int count = 0, ret;
 
 	if (!radius)
 		return 0;
@@ -2287,20 +2287,26 @@ int radius_client_get_mib(struct radius_client_data *radius, char *buf,
 	if (conf->auth_servers) {
 		for (i = 0; i < conf->num_auth_servers; i++) {
 			serv = &conf->auth_servers[i];
-			count += radius_client_dump_auth_server(
+			ret = radius_client_dump_auth_server(
 				buf + count, buflen - count, serv,
 				serv == conf->auth_server ?
 				radius : NULL);
+			if (os_snprintf_error(buflen - count, ret))
+				return count;
+			count += ret;
 		}
 	}
 
 	if (conf->acct_servers) {
 		for (i = 0; i < conf->num_acct_servers; i++) {
 			serv = &conf->acct_servers[i];
-			count += radius_client_dump_acct_server(
+			ret = radius_client_dump_acct_server(
 				buf + count, buflen - count, serv,
 				serv == conf->acct_server ?
 				radius : NULL);
+			if (os_snprintf_error(buflen - count, ret))
+				return count;
+			count += ret;
 		}
 	}
 
