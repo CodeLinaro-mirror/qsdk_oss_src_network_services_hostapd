@@ -1692,7 +1692,10 @@ static int hostapd_ctrl_iface_sta_mib(struct hostapd_data *hapd,
 		op_classes++;
 		}
 
-		len += os_snprintf(buf + len, buflen - len, "\nuniibands supported=");
+		ret = os_snprintf(buf + len, buflen - len, "\nuniibands supported=");
+		if (os_snprintf_error(buflen - len, ret))
+			return len;
+		len += ret;
 		for (int i=0; (i < 8) && (uniibands[i] != 0); i++) {
 			switch(uniibands[i]) {
 			case BAND_UNII_1:
@@ -1747,7 +1750,10 @@ static int hostapd_ctrl_iface_sta_mib(struct hostapd_data *hapd,
 			}
 		}
 
-		len += os_snprintf(buf + len, buflen - len, "\n");
+		ret = os_snprintf(buf + len, buflen - len, "\n");
+		if (os_snprintf_error(buflen - len, ret))
+			return len;
+		len += ret;
 	}
 
 	if (sta->power_capab) {
@@ -2012,6 +2018,8 @@ int hostapd_ctrl_iface_sta(struct hostapd_data *hapd, const char *txtaddr,
 	}
 
 	ret = hostapd_ctrl_iface_sta_mib(hapd, sta, buf, buflen);
+	if ((size_t) ret >= buflen)
+		return ret;
 	ret += fst_ctrl_iface_mb_info(addr, buf + ret, buflen - ret);
 
 	return ret;
