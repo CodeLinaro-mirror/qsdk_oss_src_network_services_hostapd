@@ -7210,6 +7210,36 @@ static u16 copy_supp_rates(struct hostapd_data *hapd, struct sta_info *sta,
 		elems->supp_rates, elems->supp_rates_len,
 		elems->ext_supp_rates, elems->ext_supp_rates_len);
 
+	if (hapd->current_rates && hapd->num_rates) {
+		int i, j, valid_len = 0;
+
+		for (i = 0; i < sta->supported_rates_len; i++) {
+			int rate = (sta->supported_rates[i] &
+				    IEEE80211_RATE_VAL_MASK) * 5;
+			bool found = false;
+
+			for (j = 0; j < hapd->num_rates; j++) {
+				if (hapd->current_rates[j].rate == rate) {
+					found = true;
+					break;
+				}
+			}
+			if (found) {
+				sta->supported_rates[valid_len++] =
+					sta->supported_rates[i];
+			} else {
+				wpa_printf(MSG_DEBUG,
+					   "%s: STA " MACSTR
+					   " has unrecognized rate byte 0x%02x in"
+					   " supported rates - ignored",
+					   hapd->conf->iface,
+					   MAC2STR(sta->addr),
+					   sta->supported_rates[i]);
+			}
+		}
+		sta->supported_rates_len = valid_len;
+	}
+
 	return WLAN_STATUS_SUCCESS;
 }
 
