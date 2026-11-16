@@ -8170,10 +8170,22 @@ int wpa_sm_install_mlo_group_keys(struct wpa_sm *sm, const u8 *key_data,
 void wpa_sm_notify_smd_transition_complete(struct wpa_sm *sm,
 					   const u8 *target_addr)
 {
-	bool mlo = sm->mlo.valid_links;
+	bool mlo;
 
 	if (!sm)
 		return;
+
+	mlo = sm->mlo.valid_links;
+
+	/*
+	 * The target AP MLD has its own authenticator state, so its Key Replay
+	 * Counter restarts independently of the source AP. SMD roaming does
+	 * not go through wpa_sm_notify_assoc(), so clear the counter here;
+	 * otherwise the first Group Key handshake from the target AP is
+	 * dropped as a replay.
+	*/
+	os_memset(sm->rx_replay_counter, 0, WPA_REPLAY_COUNTER_LEN);
+	sm->rx_replay_counter_set = 0;
 
 	wpa_supplicant_key_neg_complete(sm, target_addr, 1);
 
