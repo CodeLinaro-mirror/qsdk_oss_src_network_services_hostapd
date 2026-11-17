@@ -10370,10 +10370,17 @@ rsnxe_done:
 			p = hostapd_eid_eht_ml_tid_to_link_map(hapd, p);
 	}
 
-	if (hapd->conf->ttlm_enable && sta &&
+#ifdef CONFIG_QCN_EXTN
+	if (!hostapd_is_repurpose_disabled_11be_extn(hapd->conf)) {
+#endif /* CONFIG_QCN_EXTN */
+	if (hapd->conf->mld_ap &&
+	    hapd->conf->ttlm_enable && sta &&
 	    sta->mld_info.tid_map_info.ttlm_ongoing_negotiation_info.ttlm_resp_type ==
 	    WLAN_STATUS_SUCCESS)
 		hostapd_apply_ttlm_mapping_to_driver(hapd, sta);
+#ifdef CONFIG_QCN_EXTN
+	}
+#endif /* CONFIG_QCN_EXTN */
 #endif /* CONFIG_IEEE80211BE */
 
 #ifdef CONFIG_IEEE80211BN
