@@ -7987,6 +7987,14 @@ int hostapd_enable_bss(struct hostapd_data *hapd)
 		return 0;
 	}
 
+	if (!hapd_iface->current_mode) {
+		wpa_printf(MSG_INFO,
+			   "Cannot enable BSS %s while interface state is %s and hw mode is not available",
+			   hapd->conf->iface,
+			   hostapd_state_text(hapd_iface->state));
+		return -1;
+	}
+
 	if (hapd->started) {
 #ifdef CONFIG_QCN_EXTN
 		if (hostapd_bootup_cac_enabled_extn(hapd_iface) &&
