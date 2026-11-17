@@ -2,7 +2,7 @@
  * hostapd_log - per-BSS structured logging for hostapd
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
- * SPDX-License-Identifier: BSD-3-Clause-Clear
+ * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #ifndef HOSTAPD_LOG_H

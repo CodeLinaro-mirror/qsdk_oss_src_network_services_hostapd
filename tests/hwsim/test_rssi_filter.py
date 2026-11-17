@@ -1,5 +1,5 @@
 # Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-# SPDX-License-Identifier: BSD-3-Clause-Clear
+# SPDX-License-Identifier: BSD-3-Clause
 #
 # NOTE: 5 GHz is NO_IR and 6 GHz is DISABLED in the default hwsim regulatory
 # domain, so band-specific 5G/6G tests are replaced by a single generic 2G

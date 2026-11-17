@@ -2,7 +2,7 @@
  * hostapd / IEEE 802.11bn UHR
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
- * SPDX-License-Identifier: BSD-3-Clause-Clear
+ * SPDX-License-Identifier: BSD-3-Clause
  */
 
 #ifndef UHR_IAP_H

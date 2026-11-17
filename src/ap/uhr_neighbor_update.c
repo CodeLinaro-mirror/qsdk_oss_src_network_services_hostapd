@@ -2,7 +2,7 @@
  * hostapd / IEEE 802.11bn UHR SMD Neighborhood Update
  *
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
- * SPDX-License-Identifier: BSD-3-Clause-Clear
+ * SPDX-License-Identifier: BSD-3-Clause
 */
 
 #include "utils/includes.h"
