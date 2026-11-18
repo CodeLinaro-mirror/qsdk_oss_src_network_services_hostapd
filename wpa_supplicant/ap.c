@@ -2108,17 +2108,27 @@ void wpas_ap_ch_switch(struct wpa_supplicant *wpa_s, int freq, int ht,
 		       int width_device, int cf_device, int finished)
 {
 	struct hostapd_iface *iface = wpa_s->ap_iface;
+	bool skip_mesh_dfs;
 
 	if (!iface)
 		iface = wpa_s->ifmsh;
 	if (!iface)
 		return;
+
+	/* Let the AP own recovery if its same-radio mesh receives this event. */
+	skip_mesh_dfs = iface->skip_mesh_dfs;
+#ifdef CONFIG_MESH
+	if (finished && !wpa_s->ap_iface && wpa_s->ifmsh &&
+	    wpas_mesh_has_ap_iface_same_radio(wpa_s) > 0)
+		iface->skip_mesh_dfs = true;
+#endif /* CONFIG_MESH */
 	wpa_s->assoc_freq = freq;
 	if (wpa_s->current_ssid)
 		wpa_s->current_ssid->frequency = freq;
 	hostapd_event_ch_switch(iface->bss[0], freq, ht,
 				offset, width, cf1, cf2, punct_bitmap, power_mode_6ghz,
 				width_device, cf_device, finished);
+	iface->skip_mesh_dfs = skip_mesh_dfs;
 }
 
 
