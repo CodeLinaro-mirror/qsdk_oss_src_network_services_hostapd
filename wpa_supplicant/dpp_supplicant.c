@@ -5559,7 +5559,8 @@ void wpas_dpp_chirp_next(void *eloop_ctx, void *timeout_ctx)
 		wpa_s->dpp_chirp_round++;
 		wpa_printf(MSG_DEBUG, "DPP: Start chirping round %d",
 			   wpa_s->dpp_chirp_round);
-		if (wpa_s->is_dpp_reconfig == false) {
+		if (wpa_s->is_dpp_reconfig == false ||
+		    wpa_s->dpp_netrole == DPP_NETROLE_MAP_AGENT) {
 			wpa_drv_remain_on_channel(wpa_s, wpa_s->dpp_chirp_freq, 2000);
 			wpa_s->is_roc_started = true;
 			if (eloop_register_timeout(3, 0, wpas_dpp_chirp_timeout, wpa_s, NULL) < 0)
@@ -5576,7 +5577,9 @@ void wpas_dpp_chirp_next(void *eloop_ctx, void *timeout_ctx)
 				   wpa_s->dpp_chirp_freq);
 			return;
 		}
-		if (wpa_s->is_dpp_reconfig == false && wpa_s->is_roc_started == false) {
+		if ((wpa_s->is_dpp_reconfig == false ||
+		     wpa_s->dpp_netrole == DPP_NETROLE_MAP_AGENT) &&
+		    wpa_s->is_roc_started == false) {
 			i++;
 			wpa_s->dpp_chirp_freq = wpa_s->dpp_chirp_freqs[i];
 			if (wpa_s->dpp_chirp_freq) {
@@ -5586,9 +5589,10 @@ void wpas_dpp_chirp_next(void *eloop_ctx, void *timeout_ctx)
 					wpas_dpp_chirp_stop(wpa_s, 0);
 				return;
 			}
-		} else if (wpa_s->is_dpp_reconfig == true) {
-				i++;
-		}  else {
+		} else if (wpa_s->is_dpp_reconfig &&
+			   wpa_s->dpp_netrole != DPP_NETROLE_MAP_AGENT) {
+			i++;
+		} else {
 			wpa_s->is_roc_started = false;
 		}
 
@@ -5759,7 +5763,22 @@ int wpas_dpp_reconfig(struct wpa_supplicant *wpa_s, const char *cmd)
 	}
 	wpas_dpp_chirp_stop(wpa_s, 0);
 	wpa_s->dpp_allowed_roles = DPP_CAPAB_ENROLLEE;
-	wpa_s->dpp_netrole = DPP_NETROLE_STA;
+	/*
+	 * EasyMesh: reconfigure a Multi-AP Agent the way it was onboarded
+	 * (DPP_CHIRP netrole=mapAgent), so the Config Request asks for the
+	 * 1905-layer (mapAgent) object plus the mapBackhaulSta bSTA object
+	 * instead of a plain infra STA Connector. Explicit "netrole=mapAgent"
+	 * or a multi_ap_backhaul_sta network selects it.
+	 */
+	pos = os_strstr(cmd, " netrole=");
+	if ((pos && os_strncmp(pos + 9, "mapAgent", 8) == 0) ||
+	    (!pos && ssid->multi_ap_backhaul_sta))
+		wpa_s->dpp_netrole = DPP_NETROLE_MAP_AGENT;
+	else
+		wpa_s->dpp_netrole = DPP_NETROLE_STA;
+	wpa_printf(MSG_DEBUG, "DPP: Reconfiguration netrole=%s",
+		   wpa_s->dpp_netrole == DPP_NETROLE_MAP_AGENT ?
+		   "mapAgent" : "sta");
 	wpa_s->dpp_qr_mutual = 0;
 	wpa_s->dpp_reconfig_ssid = ssid;
 	wpa_s->dpp_reconfig_ssid_id = ssid->id;
