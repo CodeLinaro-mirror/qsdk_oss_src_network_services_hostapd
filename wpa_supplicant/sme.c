@@ -718,30 +718,37 @@ static int wpas_eppke_initialize(struct wpa_supplicant *wpa_s,
 	wpa_pasn_reset(pasn);
 
 #ifdef CONFIG_IEEE80211BN
-	os_memcpy(pasn->smd_identifier, bss->smd_identifier, ETH_ALEN);
+	if (wpa_s->smd_capable) {
+		if (!is_zero_ether_addr(wpa_s->smd_id))
+			wpa_sm_set_smd_params(wpa_s->wpa, wpa_s->smd_id,
+					      wpa_s->smd_ptk_mode,
+					      wpa_s->smd_me_initial_ap_mld_addr);
 
-	ap_rsnxe = wpa_bss_get_rsnxe(wpa_s, bss, NULL, false);
+		os_memcpy(pasn->smd_identifier, bss->smd_identifier, ETH_ALEN);
 
-	pasn->smd_capable = ieee802_11_rsnx_capab(ap_rsnxe, WLAN_RSNX_CAPAB_SMD);
+		ap_rsnxe = wpa_bss_get_rsnxe(wpa_s, bss, NULL, false);
 
-	/*
-	 * wpas_security_profile_active() gates on wpa_s->current_ssid, which
-	 * is not yet set at this point in the PASN/EPPKE init flow. Use the
-	 * ssid parameter already available here so the Security Profile
-	 * element's unmasked RSNXE copy is still consulted for the SMD bit
-	 * (IEEE P802.11bn/D2.0, 37.33).
-	 */
-	if (!pasn->smd_capable && ssid && ssid->security_profiles) {
-		const u8 *sp_rsnx;
-		size_t sp_rsnx_len = 0;
-		const u8 *sp = wpa_bss_get_ie_ext(
-			bss, WLAN_EID_EXT_SECURITY_PROFILE);
+		pasn->smd_capable = ieee802_11_rsnx_capab(ap_rsnxe, WLAN_RSNX_CAPAB_SMD);
 
-		sp_rsnx = security_profile_get_rsnx(sp, &sp_rsnx_len);
-		if (sp_rsnx &&
-		    ieee802_11_rsnx_capab_len(sp_rsnx, sp_rsnx_len,
-					      WLAN_RSNX_CAPAB_SMD))
-			pasn->smd_capable = true;
+		/*
+		 * wpas_security_profile_active() gates on wpa_s->current_ssid, which
+		 * is not yet set at this point in the PASN/EPPKE init flow. Use the
+		 * ssid parameter already available here so the Security Profile
+		 * element's unmasked RSNXE copy is still consulted for the SMD bit
+		 * (IEEE P802.11bn/D2.0, 37.33).
+		 */
+		if (!pasn->smd_capable && ssid && ssid->security_profiles) {
+			const u8 *sp_rsnx;
+			size_t sp_rsnx_len = 0;
+			const u8 *sp = wpa_bss_get_ie_ext(
+				bss, WLAN_EID_EXT_SECURITY_PROFILE);
+
+			sp_rsnx = security_profile_get_rsnx(sp, &sp_rsnx_len);
+			if (sp_rsnx &&
+			    ieee802_11_rsnx_capab_len(sp_rsnx, sp_rsnx_len,
+						      WLAN_RSNX_CAPAB_SMD))
+				pasn->smd_capable = true;
+		}
 	}
 #endif /* CONFIG_IEEE80211BN */
 
