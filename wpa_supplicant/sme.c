@@ -232,7 +232,7 @@ static struct wpabuf * sme_auth_build_sae_commit(struct wpa_supplicant *wpa_s,
 			const u8 *sp = wpa_bss_get_ie_ext(
 				bss, WLAN_EID_EXT_SECURITY_PROFILE);
 
-			sp_ie_rsnx = security_profile_ie_get_rsnx(
+			sp_ie_rsnx = security_profile_get_rsnx(
 				sp, &sp_rsnx_len);
 			if (sp_ie_rsnx && sp_rsnx_len >= 1)
 				rsnxe_capa |= sp_ie_rsnx[0];
@@ -737,7 +737,7 @@ static int wpas_eppke_initialize(struct wpa_supplicant *wpa_s,
 		const u8 *sp = wpa_bss_get_ie_ext(
 			bss, WLAN_EID_EXT_SECURITY_PROFILE);
 
-		sp_rsnx = security_profile_ie_get_rsnx(sp, &sp_rsnx_len);
+		sp_rsnx = security_profile_get_rsnx(sp, &sp_rsnx_len);
 		if (sp_rsnx &&
 		    ieee802_11_rsnx_capab_len(sp_rsnx, sp_rsnx_len,
 					      WLAN_RSNX_CAPAB_SMD))

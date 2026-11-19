@@ -2390,7 +2390,6 @@ static inline bool wpas_security_profile_active(struct wpa_supplicant *wpa_s)
 const struct security_profile_entry *
 security_profile_select_best(const u8 *sp, const int *numbers);
 int security_profile_ie_get_key_mgmt(const u8 *sp_ie, int ssid_key_mgmt);
-const u8 *security_profile_ie_get_rsnx(const u8 *sp_ie, size_t *rsnx_len);
 int security_profile_ie_get_rsn_caps(const u8 *sp_ie);
 
 bool wpas_eppke_ap_rsnx_capab(struct wpa_supplicant *wpa_s,
