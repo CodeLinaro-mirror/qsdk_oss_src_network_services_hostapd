@@ -1916,7 +1916,6 @@ struct hostapd_config {
 	 * hostpd config.
 	 */
 	bool enable_6ghz_composite_ap;
-	bool enable_mcs15;
 #ifdef CONFIG_QCN_EXTN
 	bool downgrade_320mhz_opclass;
 
