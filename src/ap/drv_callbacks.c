@@ -3840,14 +3840,23 @@ static int hostapd_sm_link_reconfigure(struct hostapd_data *hapd,
 {
 	struct hostapd_data *phapd = (struct hostapd_data *)ctx;
 
-	if (!phapd || !sta || !sta->mld_info.mld_sta)
+	if (!phapd || !sta || !sta->mld_info.mld_sta || !sta->wpa_sm)
 		/* No action needed for legacy station */
 		return 0;
 
 	if (sta->mld_assoc_link_id == hapd->mld_link_id) {
 		eloop_cancel_timeout(wpa_send_eapol_timeout, hapd->wpa_auth, sta->wpa_sm);
-		set_for_each_partner_link_sta(hapd, sta, phapd->wpa_auth,
-					      wpa_auth_reconfig_wpa_auth_sm);
+
+		/* Migrate the wpa_sm's primary authenticator reference to a
+		 * surviving partner link before this link is freed. This
+		 * prevents stale wpa_auth pointers on deauth events. */
+		wpa_printf(MSG_DEBUG,
+			   "MLD: Reconfigure assoc SM for " MACSTR
+			   " from removed link %u to surviving link %u",
+			   MAC2STR(sta->addr), hapd->mld_link_id,
+			   phapd->mld_link_id);
+		wpa_reset_assoc_sm_info(sta->wpa_sm, phapd->wpa_auth,
+					phapd->mld_link_id);
 
 		set_link_id_for_each_partner_link_sta(hapd, sta, phapd->mld_link_id);
 		sta->mld_assoc_link_id = phapd->mld_link_id;
