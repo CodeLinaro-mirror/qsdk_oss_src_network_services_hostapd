@@ -1164,6 +1164,8 @@ int main(int argc, char *argv[])
 #endif /* CONFIG_MQTT_TEST_APP_FORK */
 #endif /* CONFIG_MQTT */
 
+	atf_offload_init(&interfaces);
+
 	/* Allocate and parse configuration for full interface files */
 	for (i = 0; i < interfaces.count; i++) {
 		char *if_name = NULL;
@@ -1238,8 +1240,6 @@ int main(int argc, char *argv[])
 		    hostapd_setup_interface(interfaces.iface[i]))
 			goto out;
 	}
-
-	atf_offload_init(&interfaces);
 
 	hostapd_global_ctrl_iface_init(&interfaces);
 	hostapd_ucode_init(&interfaces);
