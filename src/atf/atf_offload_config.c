@@ -2254,7 +2254,7 @@ hostapd_ctrl_iface_atf_offload_addac(struct hostapd_data *hapd,
 		goto fail;
 	}
 
-	group = atf_find_group(algo, name);
+	group = atf_find_group_by_name(name, algo);
 	if (!group) {
 		wpa_printf(MSG_ERROR,
 			   "ATF: Group/SSID %s not found - configure airtime first\n",
@@ -2383,7 +2383,7 @@ hostapd_ctrl_iface_atf_offload_delac(struct hostapd_data *hapd,
 		goto fail;
 	}
 
-	group = atf_find_group(algo, name);
+	group = atf_find_group_by_name(name, algo);
 	if (!group) {
 		wpa_printf(MSG_ERROR,
 			   "ATF: Group/SSID %s not found\n", name);
