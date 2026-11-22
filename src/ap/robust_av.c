@@ -1614,9 +1614,9 @@ static int hostapd_scs_add_nft_rule(struct hostapd_data *hapd,
 	return 0;
 }
 
-static int hostapd_scs_delete_nft_rule(struct hostapd_data *hapd,
-				       struct sta_info *sta,
-				       struct hostapd_scs_req_desc_data *scs_data)
+int hostapd_scs_delete_nft_rule(struct hostapd_data *hapd,
+				struct sta_info *sta,
+				struct hostapd_scs_req_desc_data *scs_data)
 {
 	struct hostapd_tclas_elements *te;
 	struct hostapd_nft_rule_params rule = {0};
@@ -1776,6 +1776,29 @@ hostapd_process_scs_change(struct hostapd_data *hapd, struct sta_info *sta,
 }
 
 
+static void
+hostapd_scs_delete_nft_rules(struct hostapd_data *hapd, struct sta_info *sta)
+{
+	struct hostapd_scs_req_desc_data *desc;
+
+	dl_list_for_each(desc, &sta->scs_req_desc,
+			 struct hostapd_scs_req_desc_data, list) {
+		/* SCS uplink descriptors carry no TCLAS elements and require
+		 * no rule deletion.
+		 */
+		if (!desc->num_tclas_elements) {
+			wpa_printf(MSG_DEBUG,
+				   "QM: Skipping uplink descriptor SCS ID %u (no TCLAS)",
+				   desc->scs_id);
+			continue;
+		}
+		wpa_printf(MSG_DEBUG,
+			   "QM: Deleting rules for SCS ID %u", desc->scs_id);
+		hostapd_scs_delete_nft_rule(hapd, sta, desc);
+	}
+}
+
+
 void
 hostapd_mscs_delete_nft_rules(struct hostapd_data *hapd, struct sta_info *sta)
 {
@@ -1915,24 +1938,7 @@ static void
 hostapd_delete_all_qm_nft_rules(struct hostapd_data *hapd,
 				 struct sta_info *sta)
 {
-	struct hostapd_scs_req_desc_data *desc;
-
-	dl_list_for_each(desc, &sta->scs_req_desc,
-			 struct hostapd_scs_req_desc_data, list) {
-		/* SCS uplink descriptors carry no TCLAS elements and require
-		 * no rule deletion.
-		 */
-		if (!desc->num_tclas_elements) {
-			wpa_printf(MSG_DEBUG,
-				   "QM: Skipping uplink descriptor SCS ID %u (no TCLAS)",
-				   desc->scs_id);
-			continue;
-		}
-		wpa_printf(MSG_DEBUG,
-			   "QM: Deleting rules for SCS ID %u", desc->scs_id);
-		hostapd_scs_delete_nft_rule(hapd, sta, desc);
-	}
-
+	hostapd_scs_delete_nft_rules(hapd, sta);
 	hostapd_mscs_delete_nft_rules(hapd, sta);
 
 	wpa_printf(MSG_DEBUG,

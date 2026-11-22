@@ -371,12 +371,17 @@ void clear_wpa_sm_for_each_partner_link(struct hostapd_data *hapd,
 
 
 #ifdef CONFIG_IEEE80211AX
-static void hostapd_free_scs_data(struct sta_info *sta)
+static void hostapd_free_scs_data(struct hostapd_data *hapd,
+				  struct sta_info *sta)
 {
 	struct hostapd_scs_req_desc_data *desc, *tmp;
 
 	dl_list_for_each_safe(desc, tmp, &sta->scs_req_desc,
 			      struct hostapd_scs_req_desc_data, list) {
+		if (desc->num_tclas_elements) {
+			hostapd_scs_delete_nft_rule(hapd, sta, desc);
+		}
+
 		dl_list_del(&desc->list);
 		os_free(desc);
 	}
@@ -794,6 +799,14 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
 	ap_free_sta_pasn(hapd, sta);
 #endif /* CONFIG_PASN */
 
+#ifdef CONFIG_IEEE80211AX
+	if (hapd->conf->scs)
+		hostapd_free_scs_data(hapd, sta);
+
+	if (hapd->conf->mscs)
+		hostapd_free_mscs_data(hapd, sta);
+#endif /* CONFIG_IEEE80211AX */
+
 	os_free(sta->ifname_wds);
 
 #ifdef CONFIG_IEEE80211BE
@@ -812,14 +825,6 @@ void ap_free_sta(struct hostapd_data *hapd, struct sta_info *sta)
 	os_free(sta->sae_postponed_commit);
 	forced_memzero(sta->last_tk, WPA_TK_MAX_LEN);
 #endif /* CONFIG_TESTING_OPTIONS */
-
-#ifdef CONFIG_IEEE80211AX
-	if (hapd->conf->scs)
-		hostapd_free_scs_data(sta);
-
-	if (hapd->conf->mscs)
-		hostapd_free_mscs_data(hapd, sta);
-#endif /* CONFIG_IEEE80211AX */
 
 	wpabuf_free(sta->sae_pw_id);
 
