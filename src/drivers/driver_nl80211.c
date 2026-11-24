@@ -14236,10 +14236,18 @@ static int nl80211_start_radar_detection(void *priv,
 					 int radio_idx)
 {
 	struct i802_bss *bss = priv;
-	struct wpa_driver_nl80211_data *drv = bss->drv;
+	struct wpa_driver_nl80211_data *drv;
 	struct nl_msg *msg;
 	int ret;
 	u16 valid_links;
+
+	if (!bss || !bss->drv) {
+		wpa_printf(MSG_ERROR,
+			   "nl80211: Cannot start radar detection without a driver context");
+		return -1;
+	}
+
+	drv = bss->drv;
 
 #ifdef CONFIG_QCN_EXTN
 	wpa_printf(MSG_DEBUG, "nl80211: Start radar detection (CAC) %d MHz (ht_enabled=%d, vht_enabled=%d, he_enabled=%d, bandwidth=%d MHz, cf1=%d MHz, cf2=%d MHz skip_cac=%d mcst=%u)",
