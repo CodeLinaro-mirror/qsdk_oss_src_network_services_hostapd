@@ -6898,9 +6898,9 @@ static int hostapd_config_fill(struct hostapd_config *conf,
 		wpa_printf(MSG_DEBUG, "SMD Config: uhr_dl_drain_duration_tu set to %d", bss->smd.uhr_dl_drain_duration_tu);
 	} else if (os_strcmp(buf, "smd_timeout") == 0) {
 		int timeout = strtol(pos, NULL, 10);
-		if (timeout < 0 || timeout > 255) {
+		if (timeout < 2 || timeout > 255) {
 			wpa_printf(MSG_ERROR,
-				   "Line %d: Invalid SMD timeout value %d",
+				   "Line %d: Invalid SMD timeout value %d (valid range: 2-255)",
 				   line, timeout);
 			return 1;
 		}
