@@ -1781,6 +1781,7 @@ struct wpa_supplicant {
 	bool wps_overlap;
 	bool scan_in_progress_6ghz; /* Set upon a 6 GHz scan being triggered */
 	bool missing_link_scan;
+	bool check_deferred_radio_work;
 
 #ifdef CONFIG_PASN
 	struct pasn_data pasn;
