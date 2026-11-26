@@ -1594,6 +1594,14 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
 			   " conf_extn.skip_cac = %d mcst = %u", data.skip_cac,
 			   iface->cac_type, iface->conf->conf_extn.skip_cac, iface->mcst);
 	}
+
+	if (iface->iface_extn.ignorecac &&
+	    iface->cac_type == HAPD_CAC_COMPLETE_AFTER_CSA) {
+		data.skip_cac = 1;
+		wpa_printf(MSG_INFO,
+			   "DFS: IGNORECAC is set - skipping CAC after CSA on freq=%d",
+			   freq);
+	}
 #endif
 
 	data.link_id = -1;

@@ -4570,8 +4570,6 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
 		params.freq = &freq;
 #ifdef CONFIG_QCN_EXTN
 		hostapd_beacon_set_skip_cac_extn(iface, params.freq);
-		hostapd_ignorecac_update_freq_params_extn(iface,
-							   params.freq);
 		if (iface->mcst && iface->cs_time) {
 			/* Pass adjusted cs_time to START_AP. For residual CAC,
 			 * keep skip_cac cleared so kernel runs remaining CAC.
