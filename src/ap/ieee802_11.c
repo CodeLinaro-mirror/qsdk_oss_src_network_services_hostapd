@@ -18539,7 +18539,8 @@ static size_t hostapd_eid_mbssid_elem_len(struct hostapd_data *hapd,
 					  u32 frame_type, size_t *bss_index,
 					  const u8 *known_bss,
 					  size_t known_bss_len, size_t num_bss,
-					  bool bcast_prb_resp, void *params)
+					  bool bcast_prb_resp, void *params,
+					  size_t *nontx_ie_offset)
 {
 	struct hostapd_data *tx_bss = hostapd_mbssid_get_tx_bss(hapd);
 	struct probe_resp_params *probe_params = NULL;
@@ -18550,6 +18551,20 @@ static size_t hostapd_eid_mbssid_elem_len(struct hostapd_data *hapd,
 
 	if (!tx_bss)
 		return 0;
+
+	if (frame_type == WLAN_FC_STYPE_PROBE_RESP && params) {
+		probe_params = (struct probe_resp_params *) params;
+		is_ml_probe = probe_params->is_ml_probe;
+	}
+
+	if (hapd->iconf->enable_mbssid_split_profile) {
+		len = hostapd_eid_mbssid_elem_split_prof_len(hapd, frame_type,
+							     bss_index, nontx_ie_offset,
+							     known_bss, known_bss_len,
+							     num_bss, bcast_prb_resp,
+							     params, is_ml_probe);
+		return len;
+	}
 
 	/* Element ID: 1 octet
 	 * Length: 1 octet
@@ -18562,10 +18577,6 @@ static size_t hostapd_eid_mbssid_elem_len(struct hostapd_data *hapd,
 	 */
 	len = 1;
 
-	if (frame_type == WLAN_FC_STYPE_PROBE_RESP && params) {
-		probe_params = (struct probe_resp_params *) params;
-		is_ml_probe = probe_params->is_ml_probe;
-	}
 
 	for (i = *bss_index; i < num_bss; i++) {
 		struct hostapd_data *bss;
@@ -18705,6 +18716,7 @@ size_t hostapd_eid_mbssid_len(struct hostapd_data *hapd_probed, u32 frame_type,
 	size_t num_bss, elem_len = 0;
 	bool skip_rnr = false;
 	bool rnr_override = true;
+	size_t nontx_ie_offset = 0;
 
 	if (!hapd)
 		return 0;
@@ -18748,16 +18760,31 @@ size_t hostapd_eid_mbssid_len(struct hostapd_data *hapd_probed, u32 frame_type,
 
 	while (bss_index < num_bss) {
 		size_t rnr_count = bss_index;
+		size_t prev_bss_index = bss_index;
+		size_t prev_nontx_ie_offset = nontx_ie_offset;
 
 		elem_len = hostapd_eid_mbssid_elem_len(hapd_probed, frame_type,
-						   &bss_index, known_bss,
-						   known_bss_len, num_bss,
-						   bcast_prb_resp, params);
+						       &bss_index, known_bss,
+						       known_bss_len, num_bss,
+						       bcast_prb_resp, params,
+						       &nontx_ie_offset);
+
 		if (!elem_len) {
 			wpa_printf(MSG_ERROR,
 				   "MBSSID: Unable to calculate the length for:%s, frame_type:%u",
 				   hapd_probed->conf->iface, frame_type);
 			*is_len_calc_failed = true;
+			return 0;
+		}
+
+		if (hapd->iconf->enable_mbssid_split_profile &&
+		    (bss_index == prev_bss_index && nontx_ie_offset == prev_nontx_ie_offset)) {
+			wpa_printf(MSG_ERROR,
+				   "MBSSID: length calculation made no progress "
+				   "for iface=%s bss_idx=%zu nontx_ie_off=%zu "
+				   "elem_len=%zu frame_type=%u; aborting to avoid loop",
+				   hapd->conf->iface, bss_index,
+				   nontx_ie_offset, elem_len, frame_type);
 			return 0;
 		}
 
@@ -18825,7 +18852,8 @@ static u8 * hostapd_eid_mbssid_elem(struct hostapd_data *hapd, u8 *eid, u8 *end,
 				    size_t *bss_index, u8 elem_count,
 				    const u8 *known_bss, size_t known_bss_len,
 				    u32 *elemid_modified_bmap, size_t num_bss,
-				    bool bcast_prb_resp, void *params)
+				    bool bcast_prb_resp, void *params,
+				    size_t *nontx_ie_offset)
 {
 	struct hostapd_data *tx_bss = hostapd_mbssid_get_tx_bss(hapd);
 	struct probe_resp_params *probe_params = NULL;
@@ -18840,14 +18868,26 @@ static u8 * hostapd_eid_mbssid_elem(struct hostapd_data *hapd, u8 *eid, u8 *end,
 	if (!tx_bss)
 		return eid;
 
-	*eid++ = WLAN_EID_MULTIPLE_BSSID;
-	eid_len_offset = eid++;
-	max_bssid_indicator_offset = eid++;
-
 	if (frame_type == WLAN_FC_STYPE_PROBE_RESP && params) {
 		probe_params = (struct probe_resp_params *) params;
 		is_ml_probe = probe_params->is_ml_probe;
 	}
+
+	if (hapd->iconf->enable_mbssid_split_profile) {
+		eid = hostapd_eid_mbssid_split_prof_elem(hapd, eid, end,
+							 frame_type,
+							 hostapd_max_bssid_indicator(hapd),
+							 bss_index, nontx_ie_offset,
+							 elem_count,
+							 known_bss, known_bss_len,
+							 elemid_modified_bmap, num_bss,
+							 bcast_prb_resp, params, is_ml_probe);
+		return eid;
+	}
+
+	*eid++ = WLAN_EID_MULTIPLE_BSSID;
+	eid_len_offset = eid++;
+	max_bssid_indicator_offset = eid++;
 
 	for (i = *bss_index; i < num_bss; i++) {
 		struct hostapd_data *bss;
@@ -19046,6 +19086,7 @@ u8 * hostapd_eid_mbssid(struct hostapd_data *hapd_probed, u8 *eid, u8 *end,
 {
 	struct hostapd_data *hapd = hostapd_mbssid_get_tx_bss(hapd_probed);
 	size_t bss_index = 0, cur_len = 0;
+	size_t 	nontx_ie_offset = 0;
 	u8 elem_index = 0, *rnr_start_eid = rnr_eid;
 	bool add_rnr;
 	size_t num_bss;
@@ -19088,7 +19129,8 @@ u8 * hostapd_eid_mbssid(struct hostapd_data *hapd_probed, u8 *eid, u8 *end,
 			hapd_probed, eid, end, frame_stype,
 			hostapd_max_bssid_indicator(hapd),
 				&bss_index, elem_count, known_bss, known_bss_len,
-				elemid_modified_bmap, num_bss, bcast_prb_resp, params);
+				elemid_modified_bmap, num_bss, bcast_prb_resp,
+				params, &nontx_ie_offset);
 	}
 
 	while (bss_index < num_bss) {
@@ -19110,7 +19152,8 @@ u8 * hostapd_eid_mbssid(struct hostapd_data *hapd_probed, u8 *eid, u8 *end,
 					      &bss_index, elem_count,
 					      known_bss, known_bss_len,
 					      elemid_modified_bmap, num_bss,
-					      bcast_prb_resp, params);
+					      bcast_prb_resp, params,
+					      &nontx_ie_offset);
 
 		if (add_rnr) {
 			struct mbssid_ie_profiles skip_profiles = {

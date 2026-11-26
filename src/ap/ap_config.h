@@ -1917,6 +1917,7 @@ struct hostapd_config {
 	} mbssid;
 	unsigned int mbssid_max;
 	bool disable_auto_mbssid_tx_bss;
+	bool enable_mbssid_split_profile;
 
 	/* Config to enable composite AP mode.
 	 * Will be enabled by default if not explicitly disabled in the

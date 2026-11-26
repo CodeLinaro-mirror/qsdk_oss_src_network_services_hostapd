@@ -4984,6 +4984,13 @@ static int hostapd_config_fill(struct hostapd_config *conf,
 		conf->mbssid_max = atoi(pos);
 	} else if (os_strcmp(buf, "mbssid_tx_bss") == 0) {
 		bss->mbssid_tx_bss = atoi(pos);
+	} else if (os_strcmp(buf, "enable_mbssid_split_profile") == 0) {
+		int val = atoi(pos);
+		if (val != 0 && val != 1) {
+			wpa_printf(MSG_ERROR, "%d: invalid value", val);
+			return 1;
+		}
+		conf->enable_mbssid_split_profile = val;
 	} else if (os_strcmp(buf, "he_tx_mcs_nss_set") == 0) {
 		if (hostapd_parse_he_mcs_nss_set(pos, bss->he_tx_mcs_nss_set,
 						 "he_tx_mcs_nss_set")) {

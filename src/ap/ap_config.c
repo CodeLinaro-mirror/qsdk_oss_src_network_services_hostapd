@@ -2502,6 +2502,14 @@ int hostapd_config_check(struct hostapd_config *conf, int full_config)
 		return -1;
 	}
 
+	if (full_config && conf->enable_mbssid_split_profile) {
+		if (conf->mbssid != MULTI_MBSSID_GROUP_ENABLED) {
+			wpa_printf(MSG_ERROR,
+				   "MBSSID split profile support is allowed only for Multi grouping");
+			return -1;
+		}
+		wpa_printf(MSG_DEBUG, "MBSSID split profile support is enabled");
+	}
 #ifdef CONFIG_QCN_EXTN
 	if (full_config && !hostapd_config_check_repurpose_width_extn(conf)) {
 		wpa_printf(MSG_ERROR, "Wrong repurpose width configurations");
