@@ -47,10 +47,10 @@
 #include "../../qcn_extns/cmn.h"
 #endif /* CONFIG_QCN_EXTN */
 #include "ap/hostapd_log.h"
-#ifdef CONFIG_AP
+#if defined(CONFIG_AP) || defined(HOSTAPD)
 #include "ap/hostapd.h"
 #include "ap/beacon.h"
-#endif /* CONFIG_AP */
+#endif /* defined(CONFIG_AP) || defined(HOSTAPD) */
 #if defined(CONFIG_UDBG_ENH) && defined(HOSTAPD)
 #include "../qcn_extns/udbg_enh.h"
 #endif /* CONFIG_UDBG_ENH */
@@ -6488,8 +6488,7 @@ int nl80211_put_freq_params(struct wpa_driver_nl80211_data *drv,
 	return 0;
 }
 
-
-#ifdef CONFIG_AP
+#if defined(CONFIG_AP) || defined(HOSTAPD)
 static int
 nl80211_update_chain_mask_beacons_for_hapd(struct hostapd_data *hapd)
 {
@@ -6557,12 +6556,12 @@ nl80211_update_chain_mask_beacons_for_hapd(struct hostapd_data *hapd)
 			   "nl80211: Failed to update beacons after chain mask change");
 	return ret;
 }
-#endif /* CONFIG_AP */
+#endif /* defined(CONFIG_AP) || defined(HOSTAPD) */
 
 int nl80211_update_beacons_on_chain_mask_change(struct i802_bss *bss, int hw_idx,
 						int ifindex)
 {
-#ifdef CONFIG_AP
+#if defined(CONFIG_AP) || defined(HOSTAPD)
 	struct hostapd_data *hapd;
 	struct i802_bss *target_bss;
 #ifdef CONFIG_IEEE80211BE
@@ -6647,7 +6646,7 @@ int nl80211_update_beacons_on_chain_mask_change(struct i802_bss *bss, int hw_idx
 	(void) hw_idx;
 	(void) ifindex;
 	return -1;
-#endif /* CONFIG_AP */
+#endif /* defined(CONFIG_AP) || defined(HOSTAPD) */
 }
 
 
