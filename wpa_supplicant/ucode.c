@@ -12,6 +12,7 @@
 #include "sme.h"
 #include "config.h"
 #include "ap.h"
+#include "mesh.h"
 #ifdef CONFIG_QCN_EXTN
 #include "../qcn_extns/cmn.h"
 #endif
@@ -798,6 +799,130 @@ out:
 	return ret;
 }
 
+#ifdef CONFIG_MESH
+static struct wpa_ssid *
+uc_wpas_iface_mesh_ssid(struct wpa_supplicant *wpa_s)
+{
+	struct wpa_ssid *ssid;
+
+	if (!wpa_s || !wpa_s->conf)
+		return NULL;
+
+	for (ssid = wpa_s->conf->ssid; ssid; ssid = ssid->next) {
+		if (ssid->mode == WPAS_MODE_MESH)
+			return ssid;
+	}
+
+	return NULL;
+}
+
+static bool
+uc_wpas_iface_mesh_apply_chandef(uc_value_t *info, struct wpa_ssid *ssid)
+{
+	int bandwidth;
+	int val;
+
+	if (!ssid ||
+	    !uc_wpas_object_get_int(info, "frequency", &val) || val <= 0 ||
+	    !uc_wpas_object_get_int(info, "bandwidth", &bandwidth) ||
+	    bandwidth <= 0)
+		return false;
+
+	ssid->fixed_freq = 1;
+	ssid->frequency = val;
+
+	if (uc_wpas_object_get_int(info, "sec_chan_offset", &val))
+		ssid->ht40 = val;
+	else
+		ssid->ht40 = 0;
+
+	if (uc_wpas_object_get_int(info, "center_freq1", &val))
+		ssid->vht_center_freq1 = val;
+	else
+		ssid->vht_center_freq1 = 0;
+
+	if (uc_wpas_object_get_int(info, "center_freq2", &val))
+		ssid->vht_center_freq2 = val;
+	else
+		ssid->vht_center_freq2 = 0;
+
+	if (uc_wpas_object_get_int(info, "punct_bitmap", &val))
+		ssid->punct_bitmap = val;
+	else
+		ssid->punct_bitmap = 0;
+
+	ssid->disable_ht40 = bandwidth <= 20;
+	switch (bandwidth) {
+	case 20:
+	case 40:
+		ssid->max_oper_chwidth = CONF_OPER_CHWIDTH_USE_HT;
+		break;
+	case 80:
+		ssid->max_oper_chwidth = ssid->vht_center_freq2 ?
+			CONF_OPER_CHWIDTH_80P80MHZ :
+			CONF_OPER_CHWIDTH_80MHZ;
+		break;
+	case 160:
+		ssid->max_oper_chwidth = CONF_OPER_CHWIDTH_160MHZ;
+		break;
+	case 320:
+		ssid->max_oper_chwidth = CONF_OPER_CHWIDTH_320MHZ;
+		break;
+	default:
+		return false;
+	}
+
+	return true;
+}
+#endif /* CONFIG_MESH */
+
+static uc_value_t *
+uc_wpas_iface_mesh_leave(uc_vm_t *vm, size_t nargs)
+{
+	struct wpa_supplicant *wpa_s = uc_fn_thisval("wpas.iface");
+
+#ifndef CONFIG_MESH
+	return ucv_boolean_new(false);
+#else
+	if (!wpa_s || !wpa_s->ifmsh)
+		return ucv_boolean_new(false);
+
+	return ucv_boolean_new(wpa_supplicant_leave_mesh(wpa_s, true) == 0);
+#endif /* CONFIG_MESH */
+}
+
+static uc_value_t *
+uc_wpas_iface_mesh_recover(uc_vm_t *vm, size_t nargs)
+{
+	struct wpa_supplicant *wpa_s = uc_fn_thisval("wpas.iface");
+	uc_value_t *info = uc_fn_arg(0);
+
+#ifndef CONFIG_MESH
+	return ucv_boolean_new(false);
+#else
+	struct wpa_ssid *ssid;
+
+	if (!wpa_s || ucv_type(info) != UC_OBJECT || wpa_s->ifmsh)
+		return ucv_boolean_new(false);
+
+	ssid = uc_wpas_iface_mesh_ssid(wpa_s);
+	if (!uc_wpas_iface_mesh_apply_chandef(info, ssid))
+		return ucv_boolean_new(false);
+
+	wpa_s->assoc_freq = ssid->frequency;
+	wpa_s->current_bss = NULL;
+	wpa_s->last_ssid = ssid;
+	wpa_s->current_ssid = ssid;
+
+	if (wpa_supplicant_join_mesh(wpa_s, ssid) < 0) {
+		wpa_supplicant_set_state(wpa_s, WPA_INACTIVE);
+		return ucv_boolean_new(false);
+	}
+
+	return ucv_boolean_new(true);
+#endif /* CONFIG_MESH */
+}
+
 static uc_value_t *
 uc_wpas_iface_switch_channel(uc_vm_t *vm, size_t nargs)
 {
@@ -1153,6 +1278,8 @@ int wpas_ucode_init(struct wpa_global *gl)
 	};
 	static const uc_function_list_t iface_fns[] = {
 		{ "status", uc_wpas_iface_status },
+		{ "mesh_leave", uc_wpas_iface_mesh_leave },
+		{ "mesh_recover", uc_wpas_iface_mesh_recover },
 		{ "switch_channel", uc_wpas_iface_switch_channel },
 #ifdef CONFIG_QCN_EXTN
 		{ "notify_uplink_csa", uc_wpas_notify_uplink_csa_extn },
