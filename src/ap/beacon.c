@@ -4939,8 +4939,6 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
 
 set_ap:
 	res = hostapd_drv_set_ap(hapd, &params);
-fail2:
-	hostapd_free_ap_extra_ies(hapd, beacon, proberesp, assocresp);
 	if (res)
 		wpa_printf(MSG_ERROR,
 			   "%s: Failed to set beacon parameters (ret=%d)",
@@ -4957,6 +4955,8 @@ fail2:
 
 		ret = 0;
 	}
+fail2:
+        hostapd_free_ap_extra_ies(hapd, beacon, proberesp, assocresp);
 fail1:
 	ieee802_11_free_ap_params(&params);
 	return ret;
