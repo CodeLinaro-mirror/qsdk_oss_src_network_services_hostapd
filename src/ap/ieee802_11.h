@@ -36,6 +36,11 @@ struct rsn_pmksa_cache_entry;
 #define INCLUDE_ELEMENT_IN_BEACON        BIT(0)
 #define INCLUDE_ELEMENT_IN_PROBE_RESP    BIT(1)
 
+struct mld_disconnect_ctx {
+        const struct ieee80211_mgmt *mgmt;
+        bool disassoc;
+};
+
 struct ieee_chan_data {
 	int num_channels;
 	struct hostapd_channel_data *channels;
@@ -620,6 +625,13 @@ const char * sae_get_password(struct hostapd_data *hapd,
 struct sta_info * hostapd_ml_get_assoc_sta(struct hostapd_data *hapd,
 					   struct sta_info *sta,
 					   struct hostapd_data **assoc_hapd);
+struct sta_info *
+hostapd_handle_partner_links(struct hostapd_data *hapd,
+			     struct sta_info *sta,
+			     struct hostapd_data **assoc_hapd,
+			     void (*cb)(struct hostapd_data *hapd,
+					struct sta_info *sta, void *ctx),
+			     void *ctx);
 int hostapd_process_assoc_ml_info(struct hostapd_data *hapd,
 				  struct sta_info *sta,
 				  const u8 *ies, size_t ies_len,

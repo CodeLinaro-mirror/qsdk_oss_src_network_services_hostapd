@@ -12382,54 +12382,78 @@ static void hostapd_disassoc_sta(struct hostapd_data *hapd,
 }
 
 
+struct sta_info *
+hostapd_handle_partner_links(struct hostapd_data *hapd,
+			     struct sta_info *sta,
+			     struct hostapd_data **assoc_hapd,
+			     void (*cb)(struct hostapd_data *hapd,
+					struct sta_info *sta, void *ctx),
+			     void *ctx)
+{
+#ifdef CONFIG_IEEE80211BE
+	struct hostapd_data *tmp_hapd, *origin_hapd;
+	struct sta_info *assoc_sta, *tmp_sta;
+
+	assoc_sta = hostapd_ml_get_assoc_sta(hapd, sta, assoc_hapd);
+	if (!assoc_sta)
+		return NULL;
+
+	origin_hapd = *assoc_hapd;
+	for_each_mld_link(tmp_hapd, origin_hapd) {
+		if (tmp_hapd == *assoc_hapd)
+			continue;
+
+		if (!assoc_sta->mld_info.links[tmp_hapd->mld_link_id].valid)
+			continue;
+
+		tmp_sta = ap_get_sta(tmp_hapd, assoc_sta->addr);
+		if (tmp_sta && cb)
+			 cb(tmp_hapd, tmp_sta, ctx);
+	}
+
+	return assoc_sta;
+#else /* CONFIG_IEEE80211BE */
+	return NULL;
+#endif /* CONFIG_IEEE80211BE */
+}
+
+
+#ifdef CONFIG_IEEE80211BE
+static void ap_disconnect_partner_sta(struct hostapd_data *hapd,
+				      struct sta_info *sta, void *ctx)
+{
+	struct mld_disconnect_ctx *mld_ctx = ctx;
+
+	if (mld_ctx->disassoc)
+		hostapd_disassoc_sta(hapd, sta, mld_ctx->mgmt);
+	else
+		hostapd_deauth_sta(hapd, sta, mld_ctx->mgmt);
+}
+#endif /* CONFIG_IEEE80211BE */
+
+
 static bool hostapd_ml_handle_disconnect(struct hostapd_data *hapd,
 					 struct sta_info *sta,
 					 const struct ieee80211_mgmt *mgmt,
 					 bool disassoc)
 {
 #ifdef CONFIG_IEEE80211BE
-	struct hostapd_data *assoc_hapd, *tmp_hapd;
+	struct hostapd_data *assoc_hapd;
 	struct sta_info *assoc_sta;
-	struct sta_info *tmp_sta;
+	struct mld_disconnect_ctx ctx = { .mgmt = mgmt, .disassoc = disassoc };
 
 	if (!hostapd_is_multiple_link_mld(hapd))
 		return false;
 
-	/*
-	 * Get the station on which the association was performed, as it holds
-	 * the information about all the other links.
-	 */
-	assoc_sta = hostapd_ml_get_assoc_sta(hapd, sta, &assoc_hapd);
+	assoc_sta = hostapd_handle_partner_links(hapd, sta, &assoc_hapd,
+						 ap_disconnect_partner_sta, &ctx);
 	if (!assoc_sta)
 		return false;
 
-	for_each_mld_link(tmp_hapd, assoc_hapd) {
-		if (tmp_hapd == assoc_hapd)
-			continue;
-
-		if (!assoc_sta->mld_info.links[tmp_hapd->mld_link_id].valid)
-			continue;
-
-		for (tmp_sta = tmp_hapd->sta_list; tmp_sta;
-		     tmp_sta = tmp_sta->next) {
-			if (tmp_sta->mld_assoc_link_id !=
-			    assoc_sta->mld_assoc_link_id ||
-			    tmp_sta->aid != assoc_sta->aid)
-				continue;
-
-			if (!disassoc)
-				hostapd_deauth_sta(tmp_hapd, tmp_sta, mgmt);
-			else
-				hostapd_disassoc_sta(tmp_hapd, tmp_sta, mgmt);
-			break;
-		}
-	}
-
-	/* Remove the station on which the association was performed. */
-	if (!disassoc)
-		hostapd_deauth_sta(assoc_hapd, assoc_sta, mgmt);
-	else
+	if (disassoc)
 		hostapd_disassoc_sta(assoc_hapd, assoc_sta, mgmt);
+	else
+		hostapd_deauth_sta(assoc_hapd, assoc_sta, mgmt);
 
 	return true;
 #else /* CONFIG_IEEE80211BE */
