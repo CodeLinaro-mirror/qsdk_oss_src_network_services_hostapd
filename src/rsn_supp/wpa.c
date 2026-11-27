@@ -8177,6 +8177,14 @@ void wpa_sm_notify_smd_transition_complete(struct wpa_sm *sm,
 
 	mlo = sm->mlo.valid_links;
 
+	/* SMD roaming skips notify_assoc/set_mlo_params; update the EAPOL
+	 * destination (wpa_sm_get_auth_addr()) to the target AP.
+	 */
+	if (mlo)
+		os_memcpy(sm->mlo.ap_mld_addr, target_addr, ETH_ALEN);
+	else
+		os_memcpy(sm->bssid, target_addr, ETH_ALEN);
+
 	/*
 	 * The target AP MLD has its own authenticator state, so its Key Replay
 	 * Counter restarts independently of the source AP. SMD roaming does
