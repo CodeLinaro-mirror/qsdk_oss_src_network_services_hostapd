@@ -195,7 +195,6 @@ uc_hostapd_remove_iface(uc_vm_t *vm, size_t nargs)
 	if (ifname) {
 		wpa_printf(MSG_INFO, "removing interface %s", ifname);
 		hostapd_remove_iface(interfaces, ifname);
-		hostapd_ucode_update_interfaces();
 	}
 
 	return NULL;

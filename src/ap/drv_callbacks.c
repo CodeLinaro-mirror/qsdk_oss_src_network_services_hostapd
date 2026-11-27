@@ -3939,6 +3939,7 @@ static void hostapd_update_link_removal_field(struct hostapd_data *hapd,
 					iface = NULL;
 					os_remove_in_array(interfaces->iface, interfaces->count, sizeof(struct hostapd_iface *), i);
 					interfaces->count--;
+					hostapd_ucode_update_interfaces();
 					tmp = os_realloc_array(interfaces->iface,
 							       interfaces->count,
 							       sizeof(struct hostapd_iface *));

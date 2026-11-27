@@ -814,6 +814,7 @@ int hostapd_reload_config_iface(struct hostapd_iface **ifacep)
 		iface->interfaces = interfaces;
 		interfaces->iface[interfaces->count] = iface;
 		interfaces->count++;
+		hostapd_ucode_update_interfaces();
 		res = hostapd_enable_iface(iface);
 		if (res < 0)
 			wpa_printf(MSG_ERROR,
@@ -8736,6 +8737,7 @@ int hostapd_remove_hapd_iface(struct hostapd_iface *hapd_iface)
 		i++;
 	}
 	interfaces->count--;
+	hostapd_ucode_update_interfaces();
 
 #ifdef CONFIG_IEEE80211BE
 	hostapd_cleanup_unused_mlds(interfaces);
