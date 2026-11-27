@@ -2031,8 +2031,12 @@ static enum ssid_match_result ssid_match(struct hostapd_data *hapd,
 
 			conf = colocated->bss[j]->conf;
 			if (ssid_len == conf->ssid.ssid_len &&
-			    os_memcmp(ssid, conf->ssid.ssid, ssid_len) == 0)
+			    os_memcmp(ssid, conf->ssid.ssid, ssid_len) == 0) {
+#ifdef CONFIG_QCN_EXTN
+				colocated->bss[j]->hapd_extn.oob_probe_req_count++;
+#endif /* CONFIG_QCN_EXTN */
 				return CO_LOCATED_SSID_MATCH;
+			}
 		}
 	}
 

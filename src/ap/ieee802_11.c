@@ -10052,6 +10052,9 @@ int hostapd_process_assoc_ml_info(struct hostapd_data *hapd,
 			 * BSS is full; the association on other links continues.
 			 */
 			if (hostapd_check_max_sta(bss)) {
+#ifdef CONFIG_QCN_EXTN
+				hostapd_vap_limit_refusal_extn(bss);
+#endif /* CONFIG_QCN_EXTN */
 				wpa_printf(MSG_DEBUG,
 					   "MLD: link_id=%u rejected: BSS at capacity",
 					   i);
