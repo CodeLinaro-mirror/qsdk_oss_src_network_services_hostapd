@@ -4798,6 +4798,10 @@ enum qca_wlan_vendor_attr_config {
 	 * AP mode.
 	 */
 	QCA_WLAN_VENDOR_ATTR_CONFIG_QCN_BOARD_ID = 161,
+	/* u8: AP peer advertised the Multi-AP backhaul STA capability.
+	 * Requires QCA_WLAN_VENDOR_ATTR_CONFIG_PEER_MAC.
+	 */
+	QCA_WLAN_VENDOR_ATTR_CONFIG_MULTI_AP_MESH_NODE = 162,
 
 	/* keep last */
 	QCA_WLAN_VENDOR_ATTR_CONFIG_AFTER_LAST,
