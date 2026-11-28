@@ -9047,11 +9047,21 @@ void supplicant_event(void *ctx, enum wpa_event_type event,
 			wpas_check_last_scan_6ghz(wpa_s, &data->scan_info);
 
 		if (wpa_s->missing_link_scan) {
+			wpa_s->check_deferred_radio_work = true;
 			eloop_cancel_timeout(wpas_scan_for_rnr_entries, wpa_s, NULL);
 			if (data && data->scan_info.nl_scan_event)
 				wpa_s->radio->external_scan_req_interface = NULL;
 			wpa_s->missing_link_scan = false;
 			wpas_scan_for_rnr_entries(wpa_s, NULL);
+			/* Missing link scan is triggered outside radio work, so resume
+			 * queued radio work once missing link scan processing is done to
+			 * check scan requests queued during an active missing link scan.
+			 * TODO: Move missing link scan handling to radio work.
+			 */
+			if (wpa_s->check_deferred_radio_work &&
+			    !wpa_s->missing_link_scan)
+				radio_work_check_next(wpa_s);
+			wpa_s->check_deferred_radio_work = false;
 			break;
 		}
 

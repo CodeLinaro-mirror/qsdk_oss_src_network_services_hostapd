@@ -4745,8 +4745,10 @@ cont:
 			 * is received. Until that, it eloops in scan rnr result process
 			 * and doesn't deauth, stays in old(less) link connection
 			 */
-			if (ret == -EBUSY)
+			if (ret == -EBUSY) {
 				wpa_s->missing_link_scan = false;
+				wpa_s->check_deferred_radio_work = false;
+			}
 
 			if (wpa_s->wpa_state == WPA_SCANNING)
 				wpa_supplicant_set_state(wpa_s,
