@@ -7840,6 +7840,8 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
 		derive_next_pmkid = false;
 #endif /* CONFIG_IEEE80211BE */
 
+	sta->pmkid_next_valid = false;
+
 	if (derive_next_pmkid && ap_sta_is_epp(sta) &&
 	    hapd->conf->pmksa_caching_privacy &&
 	    ieee802_11_rsnx_capab_len(elems->rsnxe, elems->rsnxe_len,
@@ -7899,6 +7901,7 @@ static int __check_assoc_ies(struct hostapd_data *hapd, struct sta_info *sta,
 		}
 		wpa_hexdump_key(MSG_DEBUG, "EPP: New PMKID",
 				pmkid_next, PMKID_LEN);
+		sta->pmkid_next_valid = true;
 	}
 skip_pmkid_update:
 #endif /* CONFIG_PMKSA_PRIVACY */
@@ -9743,8 +9746,10 @@ rsnxe_done:
 		reply->frame_control |= WLAN_FC_PROTECTED;
 
 #ifdef CONFIG_PMKSA_PRIVACY
-		/* Include a Nonce element (ANonce) to compute next PMKID */
-		if (wpa_auth_ap_sta_support_pmkid_privacy(sta->wpa_sm)) {
+		/* Include a Nonce element (ANonce) to compute next PMKID, but
+		 * only if the next PMKID was successfully derived. */
+		if (wpa_auth_ap_sta_support_pmkid_privacy(sta->wpa_sm) &&
+		    sta->pmkid_next_valid) {
 			switch (sta->auth_alg) {
 			case WLAN_AUTH_EPPKE:
 #ifdef CONFIG_IEEE8021X_AUTH
@@ -12804,6 +12809,9 @@ static void handle_assoc_cb(struct hostapd_data *hapd,
 		struct rsn_pmksa_cache_entry *entry, *next;
 		struct rsn_pmksa_cache *pmksa, *t_pmksa;
 		const u8 *pmkid_cur, *pmkid_next;
+
+		if (!sta->pmkid_next_valid)
+			goto skip_update;
 
 		switch (sta->auth_alg) {
 		case WLAN_AUTH_EPPKE:
