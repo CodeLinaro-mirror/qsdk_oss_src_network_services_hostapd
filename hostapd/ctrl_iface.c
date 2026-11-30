@@ -11030,6 +11030,16 @@ static int hostapd_ctrl_iface_set_muedca_mode(struct hostapd_data *hapd, char *c
 		}
 	}
 
+	if (hapd->iface->state != HAPD_IFACE_ENABLED) {
+		wpa_printf(MSG_ERROR, "EDCA: Interface is not UP");
+		return -1;
+	}
+
+	if (!hapd->started) {
+		wpa_printf(MSG_ERROR, "EDCA: BSS is not started");
+		return -1;
+	}
+
 	wpa_printf(MSG_INFO, "EDCA: set MU-EDCA mode=%d radio=%d", mode, radio_idx);
 
 	if (hostapd_drv_set_muedca_mode(hapd, mode, radio_idx) < 0) {
