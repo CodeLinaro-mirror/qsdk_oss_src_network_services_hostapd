@@ -1406,6 +1406,23 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
 	authsrv_deinit(hapd);
 
 remove_if:
+#ifdef CONFIG_IEEE80211BE
+	/* If the interface was not added as well as it is not the first BSS,
+	 * at least the link should be removed here since deinit will take care
+	 * of only the first BSS. */
+	if (hapd->reenable != REENABLE_REUSE_LINK && hapd->conf &&
+	    hapd->conf->mld_ap &&
+	    !hapd->interface_added && hapd->iface->bss[0] != hapd &&
+	    hapd->drv_priv != hapd->iface->bss[0]->drv_priv) {
+		if (hostapd_if_link_remove(hapd, WPA_IF_AP_BSS,
+					   hapd->conf->iface,
+					   hapd->mld_link_id))
+			wpa_printf(MSG_WARNING,
+				   "Failed to remove link BSS interface %s",
+				   hapd->conf->iface);
+	}
+#endif /* CONFIG_IEEE80211BE */
+
 	/* For single drv, first bss would have interface_added flag set.
 	 * Don't remove interface now. Driver deinit part will take care
 	 */
@@ -1428,23 +1445,6 @@ remove_if:
 			hapd->drv_priv = NULL;
 		}
 	}
-
-#ifdef CONFIG_IEEE80211BE
-	/* If the interface was not added as well as it is not the first BSS,
-	 * at least the link should be removed here since deinit will take care
-	 * of only the first BSS. */
-	if (hapd->reenable != REENABLE_REUSE_LINK && hapd->conf &&
-	    hapd->conf->mld_ap &&
-	    !hapd->interface_added && hapd->iface->bss[0] != hapd &&
-	    hapd->drv_priv != hapd->iface->bss[0]->drv_priv) {
-		if (hostapd_if_link_remove(hapd, WPA_IF_AP_BSS,
-					   hapd->conf->iface,
-					   hapd->mld_link_id))
-			wpa_printf(MSG_WARNING,
-				   "Failed to remove link BSS interface %s",
-				   hapd->conf->iface);
-	}
-#endif /* CONFIG_IEEE80211BE */
 
 	if (skip_unstarted_bss_cleanup)
 		return;
