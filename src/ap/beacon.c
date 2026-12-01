@@ -2031,8 +2031,12 @@ static enum ssid_match_result ssid_match(struct hostapd_data *hapd,
 
 			conf = colocated->bss[j]->conf;
 			if (ssid_len == conf->ssid.ssid_len &&
-			    os_memcmp(ssid, conf->ssid.ssid, ssid_len) == 0)
+			    os_memcmp(ssid, conf->ssid.ssid, ssid_len) == 0) {
+#ifdef CONFIG_QCN_EXTN
+				colocated->bss[j]->hapd_extn.oob_probe_req_count++;
+#endif /* CONFIG_QCN_EXTN */
 				return CO_LOCATED_SSID_MATCH;
+			}
 		}
 	}
 
@@ -4939,8 +4943,6 @@ static int __ieee802_11_set_beacon(struct hostapd_data *hapd)
 
 set_ap:
 	res = hostapd_drv_set_ap(hapd, &params);
-fail2:
-	hostapd_free_ap_extra_ies(hapd, beacon, proberesp, assocresp);
 	if (res)
 		wpa_printf(MSG_ERROR,
 			   "%s: Failed to set beacon parameters (ret=%d)",
@@ -4957,6 +4959,8 @@ fail2:
 
 		ret = 0;
 	}
+fail2:
+        hostapd_free_ap_extra_ies(hapd, beacon, proberesp, assocresp);
 fail1:
 	ieee802_11_free_ap_params(&params);
 	return ret;

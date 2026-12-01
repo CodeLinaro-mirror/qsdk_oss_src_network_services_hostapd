@@ -354,6 +354,7 @@ struct sta_info {
 	unsigned int ft_over_ds:1;
 	unsigned int external_dh_updated:1;
 	unsigned int post_csa_sa_query:1;
+	struct sta_info *sa_query_triggered_sta;
 
 	bool dscp_policy_capable;
 #ifndef CONFIG_ROBUST_AV
@@ -361,7 +362,6 @@ struct sta_info {
 	u8 num_dscp_policies;
 	u8 unsolicited_dialog_token;
 	struct dscp_policy_state dscp_state;
-	struct sta_info *sa_query_triggered_sta;
 	bool dscp_reset;
 #endif
 #ifdef CONFIG_IEEE80211BE

@@ -53,6 +53,7 @@
 #include "robust_av.h"
 #ifdef CONFIG_QCN_EXTN
 #include "../../qcn_extns/cmn.h"
+#include "../../qcn_extns/ubus_extn.h"
 #endif /* CONFIG_QCN_EXTN */
 #include "ap/uhr_utils.h"
 #include "uhr_neighbor_update.h"
@@ -1557,6 +1558,9 @@ void hostapd_chan_switch_complete(struct hostapd_data *hapd, u8 power_mode_6ghz,
 				hostapd_set_state(hapd->iface, HAPD_IFACE_ENABLED);
 				wpa_msg(hapd->iface->bss[0]->msg_ctx, MSG_INFO,
 					AP_EVENT_ENABLED);
+#ifdef CONFIG_QCN_EXTN
+				hostapd_ubus_mesh_reenable_if_pending(hapd->iface);
+#endif /* CONFIG_QCN_EXTN */
 			}
 
 		}

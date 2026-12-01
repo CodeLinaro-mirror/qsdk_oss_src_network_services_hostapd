@@ -80,6 +80,7 @@
 #ifdef CONFIG_QCN_EXTN
 #include "../../qcn_extns/cmn.h"
 #include "../../qcn_extns/dfs_extn.h"
+#include "../../qcn_extns/ubus_extn.h"
 #endif /* CONFIG_QCN_EXTN */
 #include "nft.h"
 #ifdef CONFIG_IEEE80211BN
@@ -5996,7 +5997,7 @@ dfs_offload:
 		wpa_msg(iface->bss[0]->msg_ctx, MSG_INFO, AFC_EVENT_COMPLETE);
 #endif /* CONFIG_AFC */
 
-	#ifdef CONFIG_QCN_EXTN
+#ifdef CONFIG_QCN_EXTN
 	/*
 	 * When boot-up CAC is in progress on a DFS channel, the interface
 	 * state was already set to HAPD_IFACE_DFS by
@@ -6007,10 +6008,13 @@ dfs_offload:
 	 */
 	if (!iface->cac_started ||
 	    hostapd_is_dfs_required(iface) <= 0) {
-	#endif /* CONFIG_QCN_EXTN */
+#endif /* CONFIG_QCN_EXTN */
 		hostapd_set_state(iface, HAPD_IFACE_ENABLED);
 		wpa_msg(iface->bss[0]->msg_ctx, MSG_INFO, AP_EVENT_ENABLED);
-	#ifdef CONFIG_QCN_EXTN
+#ifdef CONFIG_QCN_EXTN
+		hostapd_ubus_mesh_reenable_if_pending(iface);
+#endif /* CONFIG_QCN_EXTN */
+#ifdef CONFIG_QCN_EXTN
 	}
 	#endif /* CONFIG_QCN_EXTN */
 	hostapd_owe_update_trans(iface);
@@ -9023,6 +9027,10 @@ refresh_beacon:
 void hostapd_new_assoc_sta(struct hostapd_data *hapd, struct sta_info *sta,
 			   int reassoc)
 {
+#ifdef CONFIG_ENC_ASSOC
+	bool roam_sta = false;
+#endif /* CONFIG_ENC_ASSOC */
+
 	if (hapd->tkip_countermeasures) {
 		hostapd_drv_sta_deauth(hapd, sta->addr,
 				       WLAN_REASON_MICHAEL_MIC_FAILURE);
@@ -9084,8 +9092,12 @@ void hostapd_new_assoc_sta(struct hostapd_data *hapd, struct sta_info *sta,
 	/* Start IEEE 802.1X authentication process for new stations */
 	ieee802_1x_new_station(hapd, sta);
 
+#if defined(CONFIG_IEEE80211BN) && defined(CONFIG_ENC_ASSOC)
+	roam_sta = sta->smd_info.roam_sta;
+#endif /* CONFIG_IEEE80211BN && CONFIG_ENC_ASSOC */
+
 #ifdef CONFIG_ENC_ASSOC
-		if (ap_sta_is_epp(sta) && sta->wpa_sm) {
+		if (ap_sta_is_epp(sta) && sta->wpa_sm && !roam_sta) {
 			const struct wpa_ptk *ptk;
 			const u8 *pmk;
 			size_t pmk_len;

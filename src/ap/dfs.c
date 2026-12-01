@@ -28,6 +28,7 @@
 #ifdef CONFIG_QCN_EXTN
 #include "../../qcn_extns/cmn.h"
 #include "../../qcn_extns/dfs_extn.h"
+#include "../../qcn_extns/ubus_extn.h"
 #endif
 #include "hw_features.h"
 
@@ -4575,6 +4576,15 @@ int hostapd_dfs_start_channel_switch(struct hostapd_iface *iface)
 			 * Toggle interface state to enter DFS state
 			 * until NOP is finished.
 			 */
+#ifdef CONFIG_QCN_EXTN
+			if (!iface->iface_extn.dfs_mesh_recovery_pending &&
+			    hostapd_ubus_mesh_set_state(iface, true) > 0) {
+				iface->iface_extn.dfs_mesh_recovery_pending = true;
+				wpa_printf(MSG_INFO,
+					   "%s: stopped companion mesh VAP before AP DFS recovery on %s",
+					   __func__, iface->phy);
+			}
+#endif /* CONFIG_QCN_EXTN */
 			hostapd_disable_iface(iface);
 			hostapd_enable_iface(iface);
 			return 0;

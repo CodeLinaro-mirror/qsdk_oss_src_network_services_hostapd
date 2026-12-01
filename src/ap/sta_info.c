@@ -1476,6 +1476,9 @@ struct sta_info * ap_sta_add(struct hostapd_data *hapd, const u8 *addr)
 		/* FIX: might try to remove some old STAs first? */
 		wpa_printf(MSG_DEBUG, "no more room for new STAs (%d/%d)",
 			   hapd->num_sta, hapd->conf->max_num_sta);
+#ifdef CONFIG_QCN_EXTN
+		hostapd_vap_limit_refusal_extn(hapd);
+#endif /* CONFIG_QCN_EXTN */
 		return NULL;
 	}
 
