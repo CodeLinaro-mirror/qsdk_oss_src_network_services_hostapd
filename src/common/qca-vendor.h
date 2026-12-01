@@ -15389,6 +15389,28 @@ enum qca_vendor_wlan_sta_guard_interval {
  * mode. This uses attributes defined in
  * enum qca_wlan_vendor_attr_beacon_miss_stat.
  *
+ * @QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_LINK_ID:  u8 attribute.
+ * Mandatory attribute when interface is configured in Multi-Link Operation
+ * (MLO). This attribute must not be included in non-MLO scenarios. Possible
+ * values are 0 to 14.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_STA_INFO_MAX_RSSI: s8 attribute.
+ * Maximum received signal strength indicator (RSSI) value observed after association
+ * for the station.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_STA_INFO_MIN_RSSI: s8 attribute.
+ * Minimum received signal strength indicator (RSSI) value observed after association
+ * for the station.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_STA_INFO_PS_STATE: u8 attribute.
+ * Indicates the current power‑save state of the station as reported by
+ * firmware (ON, OFF, or DISABLED). Possible values are 0, 1 or 2.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MGMT_SNR: u8 attribute.
+ * Signal-to-noise ratio of the last received management frame.
+ *
+ * @QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_DATA_SNR: u8 attribute.
+ * Signal-to-noise ratio of the latest received data frame.
  */
 enum qca_wlan_vendor_attr_get_sta_info {
 	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_INVALID = 0,
@@ -15455,7 +15477,8 @@ enum qca_wlan_vendor_attr_get_sta_info {
 	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MAX_RSSI = 61,
 	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MIN_RSSI = 62,
 	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_PS_STATE = 63,
-
+	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MGMT_SNR = 64,
+	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_DATA_SNR = 65,
 
 	/* keep last */
 	QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_AFTER_LAST,

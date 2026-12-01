@@ -1019,8 +1019,8 @@ static int hostapd_get_sta_info(struct hostapd_data *hapd,
 	rx_error = (unsigned long long)data.pn_errors +
 		   (unsigned long long)data.mic_errors +
 		   (unsigned long long)data.decrypt_errors;
-	rx_mgmt_snr = data.mgmt_signal - hapd->iface->lowest_nf;
-	rx_data_snr = data.signal - hapd->iface->lowest_nf;
+	rx_mgmt_snr = data.mgmt_snr;
+	rx_data_snr = data.data_snr;
 	ret = os_snprintf(buf, buflen, "rx_packets=%lu\ntx_packets=%lu\n"
 			  "rx_bytes=%llu\ntx_bytes=%llu\ninactive_msec=%lu\n"
 			  "signal=%d\ntx_failed=%lu\nrx_pn_errors=%u\n"
