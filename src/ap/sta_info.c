@@ -79,10 +79,8 @@ struct hostapd_ft_over_ds_ml_sta_entry *ap_get_ft_ds_ml_sta(struct hostapd_data 
 	struct hostapd_ft_over_ds_ml_sta_entry *item;
 
 #ifdef CONFIG_QCN_EXTN
-	if (hostapd_is_repurpose_disabled_11be_extn(hapd->conf)) {
-		wpa_printf(MSG_ERROR, "Repurposed BSS can't have ml_sta\n");
+	if (hostapd_is_repurpose_disabled_11be_extn(hapd->conf))
 		return NULL;
-	}
 #endif /* CONFIG_QCN_EXTN */
 
 	if (!sta)
