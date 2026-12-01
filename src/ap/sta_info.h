@@ -420,6 +420,8 @@ struct sta_info {
 	struct ieee80211_vht_capabilities *vht_capabilities;
 	struct ieee80211_vht_operation *vht_operation;
 	u8 vht_opmode;
+	/* Current operating channel width from OMN/OMI; CHAN_WIDTH_UNKNOWN if not yet reported */
+	enum chan_width cur_chan_width;
 	struct ieee80211_he_capabilities *he_capab;
 	size_t he_capab_len;
 	struct ieee80211_he_6ghz_band_cap *he_6ghz_capab;
