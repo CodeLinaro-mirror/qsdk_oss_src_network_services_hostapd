@@ -698,10 +698,8 @@ static int hostapd_ctrl_iface_hs20_deauth_req(struct hostapd_data *hapd,
 static void hostapd_ctrl_iface_update_qos_map_set_len(struct hostapd_data *hapd,
 						      unsigned int len)
 {
-	bool qos_map_enabled = hapd->conf->qos_map_set_len != 0;
-
 	hapd->conf->qos_map_set_len = len;
-	if (qos_map_enabled != (len != 0) && hapd->started &&
+	if (hapd->started &&
 	    ieee802_11_update_beacons(hapd->iface))
 		wpa_printf(MSG_ERROR,
 			   "Failed to update beacons after QoS Map change");
@@ -752,6 +750,27 @@ static int hostapd_ctrl_iface_set_qos_map_set(struct hostapd_data *hapd,
 #else /* CONFIG_QCN_EXTN */
 	hapd->conf->qos_map_set_len = count;
 #endif /* CONFIG_QCN_EXTN */
+
+	return 0;
+}
+
+
+static int hostapd_ctrl_iface_clear_qos_map_set(struct hostapd_data *hapd)
+{
+	if (hostapd_drv_set_qos_map(hapd, NULL, 0)) {
+		wpa_printf(MSG_ERROR, "Failed to clear QoS Map Set in driver");
+		return -1;
+	}
+
+	os_memset(hapd->conf->qos_map_set, 0,
+		  sizeof(hapd->conf->qos_map_set));
+	if (hapd->conf->qos_map_set_len) {
+#ifdef CONFIG_QCN_EXTN
+		hostapd_ctrl_iface_update_qos_map_set_len(hapd, 0);
+	#else /* CONFIG_QCN_EXTN */
+		hapd->conf->qos_map_set_len = 0;
+#endif /* CONFIG_QCN_EXTN */
+	}
 
 	return 0;
 }
@@ -12970,6 +12989,9 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 #ifdef CONFIG_INTERWORKING
 	} else if (os_strncmp(buf, "SET_QOS_MAP_SET ", 16) == 0) {
 		if (hostapd_ctrl_iface_set_qos_map_set(hapd, buf + 16))
+			reply_len = -1;
+	} else if (os_strcmp(buf, "CLEAR_QOS_MAP_SET") == 0) {
+		if (hostapd_ctrl_iface_clear_qos_map_set(hapd))
 			reply_len = -1;
 	} else if (os_strncmp(buf, "SEND_QOS_MAP_CONF ", 18) == 0) {
 		if (hostapd_ctrl_iface_send_qos_map_conf(hapd, buf + 18))
