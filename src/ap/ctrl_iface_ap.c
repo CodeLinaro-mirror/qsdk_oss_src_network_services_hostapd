@@ -3843,6 +3843,10 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
 	u8 mbo[10];
 	size_t mbo_len = 0;
 	void *non_pref_chan = NULL;
+#ifdef CONFIG_IEEE80211BN
+	bool smd_candidate = false;
+	bool smd_enabled = false;
+#endif /* CONFIG_IEEE80211BN */
 
 	if (hwaddr_aton(cmd, addr)) {
 		wpa_printf(MSG_DEBUG, "Invalid STA MAC address");
@@ -3961,6 +3965,30 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
 	if (os_strstr(cmd, " link_removal_imminent=1"))
 		req_mode |= WNM_BSS_TM_REQ_LINK_REMOVAL_IMMINENT;
 
+#ifdef CONFIG_IEEE80211BN
+	if (os_strstr(cmd, " smd=1"))
+		smd_enabled = true;
+
+	if ((req_mode & WNM_BSS_TM_REQ_PREF_CAND_LIST_INCLUDED) && nei_len) {
+		int smd_len = wnm_prepare_smd_candidate_list(hapd, nei_rep,
+							     sizeof(nei_rep), nei_len,
+							     &smd_candidate);
+		if (smd_len < 0) {
+			wpa_printf(MSG_DEBUG,
+				   "Invalid SMD BSS Transition candidate list");
+			ret = -1;
+			goto fail;
+		}
+		if (smd_len != nei_len)
+			nei_len = smd_len;
+		if (smd_candidate)
+			req_mode |= WNM_BSS_TM_REQ_SMD_BSS_TRANSITION;
+	}
+
+	if (smd_enabled)
+		req_mode |= WNM_BSS_TM_REQ_SMD_BSS_TRANSITION;
+#endif /* CONFIG_IEEE80211BN */
+
 #ifdef CONFIG_MBO
 	pos = os_strstr(cmd, "mbo=");
 	if (pos) {
@@ -4025,9 +4053,9 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
 				  valid_int, bss_term_dur, dialog_token, url,
 				  nei_len ? nei_rep : NULL, nei_len,
 				  mbo_len ? mbo : NULL, mbo_len);
-#ifdef CONFIG_MBO
+#if defined(CONFIG_MBO) || defined(CONFIG_IEEE80211BN)
 fail:
-#endif /* CONFIG_MBO */
+#endif /* CONFIG_MBO || CONFIG_IEEE80211BN */
 	os_free(url);
 	return ret;
 }

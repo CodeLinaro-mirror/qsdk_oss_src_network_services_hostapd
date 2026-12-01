@@ -11,6 +11,7 @@
 #include "utils/common.h"
 #include "utils/eloop.h"
 #include "common/ieee802_11_defs.h"
+#include "common/ieee802_11_common.h"
 #include "common/wpa_ctrl.h"
 #include "common/ocv.h"
 #include "ap/hostapd.h"
@@ -676,11 +677,292 @@ static int wnm_candidate_list_to_nr_buf(struct hostapd_data *hapd,
 
 	return 0;
 }
+#ifdef CONFIG_IEEE80211BN
+struct hostapd_neighbor_entry *
+wnm_get_first_neighbor(struct hostapd_data *hapd)
+{
+	struct hostapd_neighbor_entry *nr;
+
+	dl_list_for_each(nr, &hapd->nr_db, struct hostapd_neighbor_entry,
+			 list) {
+		if (!nr->self_entry && nr->nr)
+			return nr;
+	}
+
+	return NULL;
+}
+
+
+static const u8 * wnm_find_subelem(const u8 *pos, size_t len, u8 id,
+				   u8 *sub_len_out)
+{
+	while (len >= 2) {
+		u8 sub_id = pos[0];
+		u8 sub_len = pos[1];
+
+		if (2U + sub_len > len)
+			return NULL;
+		if (sub_id == id) {
+			if (sub_len_out)
+				*sub_len_out = sub_len;
+			return pos + 2;
+		}
+		pos += 2 + sub_len;
+		len -= 2 + sub_len;
+	}
+
+	return NULL;
+}
+
+
+static int wnm_copy_subelem(const u8 *pos, size_t len, u8 id,
+			    u8 *out, size_t outlen)
+{
+	u8 sub_len;
+	const u8 *sub = wnm_find_subelem(pos, len, id, &sub_len);
+
+	if (!sub)
+		return 0;
+	if (!out)
+		return 2 + sub_len;
+	if (outlen < 2U + sub_len)
+		return -1;
+	os_memcpy(out, sub - 2, 2 + sub_len);
+	return 2 + sub_len;
+}
+
+
+static int wnm_prepare_smd_neighbor(u8 *buf, size_t buflen,
+				     const u8 *nr, size_t nr_len,
+				     struct hostapd_neighbor_entry *db_nr)
+{
+	const u8 *pos, *db_pos = NULL;
+	const u8 *mld_addr;
+	u8 *out;
+	size_t left, db_len = 0, copied = 0, extra = 11;
+	bool has_ml = false, has_preference = false;
+	static const u8 required[] = {
+		WNM_NEIGHBOR_BSS_LOAD,
+		WNM_NEIGHBOR_UHR_OPER,
+		WNM_NEIGHBOR_UHR_CAPAB,
+		WNM_NEIGHBOR_TX_POWER_INDICATION,
+	};
+	size_t i;
+
+	if (nr_len < 15)
+		return -1;
+
+	pos = nr + 15;
+	left = nr_len - 15;
+	while (left >= 2) {
+		u8 id = pos[0];
+		u8 sub_len = pos[1];
+
+		if (2U + sub_len > left)
+			return -1;
+		if (id == WNM_NEIGHBOR_MULTI_LINK) {
+			mld_addr = get_basic_mle_mld_addr(pos + 2, sub_len);
+			if (!mld_addr)
+				return -1;
+			has_ml = true;
+		} else if (id == WNM_NEIGHBOR_BSS_TRANSITION_CANDIDATE &&
+			   sub_len >= 1) {
+			has_preference = true;
+		}
+		copied += id == WNM_NEIGHBOR_MULTI_LINK ? 0 : 2 + sub_len;
+		pos += 2 + sub_len;
+		left -= 2 + sub_len;
+	}
+	if (left)
+		return -1;
+	if (!has_preference)
+		extra += 3;
+
+	if (db_nr && db_nr->nr && wpabuf_len(db_nr->nr) >= 13) {
+		db_pos = (const u8 *) wpabuf_head(db_nr->nr) + 13;
+		db_len = wpabuf_len(db_nr->nr) - 13;
+	}
+
+	if (!has_ml) {
+		u8 ml_len;
+		const u8 *ml = db_pos ? wnm_find_subelem(
+			db_pos, db_len, WNM_NEIGHBOR_MULTI_LINK, &ml_len) :
+			NULL;
+
+		mld_addr = ml ? get_basic_mle_mld_addr(ml, ml_len) : NULL;
+		if (!mld_addr)
+			return -1;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(required); i++) {
+		if (!wnm_find_subelem(nr + 15, nr_len - 15, required[i], NULL) &&
+		    db_pos && wnm_find_subelem(db_pos, db_len, required[i], NULL)) {
+			int sub_len = wnm_copy_subelem(db_pos, db_len, required[i],
+						       NULL, 0);
+			if (sub_len < 0)
+				return -1;
+			copied += sub_len;
+		}
+	}
+
+	if (13 + copied + extra > 255 || buflen < 15 + copied + extra)
+		return -1;
+
+	out = buf + 2;
+	os_memcpy(out, nr + 2, 13);
+	out += 13;
+	pos = nr + 15;
+	left = nr_len - 15;
+	while (left >= 2) {
+		u8 id = pos[0];
+		u8 sub_len = pos[1];
+
+		if (id != WNM_NEIGHBOR_MULTI_LINK) {
+			os_memcpy(out, pos, 2 + sub_len);
+			if (id == WNM_NEIGHBOR_BSS_TRANSITION_CANDIDATE &&
+			    sub_len >= 1)
+				out[2] = 255;
+			out += 2 + sub_len;
+		}
+		pos += 2 + sub_len;
+		left -= 2 + sub_len;
+	}
+	if (!has_preference) {
+		*out++ = WNM_NEIGHBOR_BSS_TRANSITION_CANDIDATE;
+		*out++ = 1;
+		*out++ = 255;
+	}
+
+	for (i = 0; i < ARRAY_SIZE(required); i++) {
+		if (!wnm_find_subelem(nr + 15, nr_len - 15, required[i], NULL) &&
+		    db_pos && wnm_find_subelem(db_pos, db_len, required[i], NULL)) {
+			int sub_len = wnm_copy_subelem(db_pos, db_len, required[i],
+						       out, buflen - (out - buf));
+			if (sub_len < 0)
+				return -1;
+			out += sub_len;
+		}
+	}
+
+	*out++ = WNM_NEIGHBOR_MULTI_LINK;
+	*out++ = 9;
+	WPA_PUT_LE16(out, MULTI_LINK_CONTROL_TYPE_BASIC);
+	out += 2;
+	/* Common Info Length includes itself: 1 + ETH_ALEN */
+	*out++ = 1 + ETH_ALEN;
+	os_memcpy(out, mld_addr, ETH_ALEN);
+	out += ETH_ALEN;
+
+	buf[0] = WLAN_EID_NEIGHBOR_REPORT;
+	buf[1] = out - buf - 2;
+	return out - buf;
+}
+
+
+int wnm_prepare_smd_candidate_list(struct hostapd_data *hapd, u8 *buf,
+				   size_t buflen, size_t len, bool *is_smd)
+{
+	u8 out[1000];
+	u8 *pos, *end, *out_pos = out;
+	bool has_ml = false, all_ml = true;
+
+	if (!buf || len > buflen)
+		return -1;
+	pos = buf;
+	end = buf + len;
+
+	if (is_smd)
+		*is_smd = false;
+
+	while ((size_t) (end - pos) >= 2) {
+		u8 *sub;
+		size_t elem_len;
+		size_t sub_len;
+		bool report_has_ml = false;
+
+		elem_len = pos[1];
+		if (pos[0] != WLAN_EID_NEIGHBOR_REPORT || elem_len < 13 ||
+		    elem_len > (size_t) (end - pos - 2))
+			return -1;
+		sub = pos + 15;
+		sub_len = elem_len - 13;
+		while (sub_len >= 2) {
+			size_t sub_elem_len = 2 + sub[1];
+
+			if (2U + sub[1] > sub_len)
+				return -1;
+			if (sub[0] == WNM_NEIGHBOR_MULTI_LINK) {
+				if (!get_basic_mle_mld_addr(sub + 2, sub[1]))
+					return -1;
+				report_has_ml = true;
+			}
+			sub += sub_elem_len;
+			sub_len -= sub_elem_len;
+		}
+		if (sub_len)
+			return -1;
+		if (!report_has_ml) {
+			struct hostapd_neighbor_entry *db_nr;
+
+			db_nr = hostapd_neighbor_get(hapd, pos + 2, NULL);
+			if (db_nr && db_nr->nr &&
+			    wpabuf_len(db_nr->nr) >= 13 &&
+			    wnm_find_subelem(
+				    (const u8 *) wpabuf_head(db_nr->nr) + 13,
+				    wpabuf_len(db_nr->nr) - 13,
+				    WNM_NEIGHBOR_MULTI_LINK, NULL))
+				report_has_ml = true;
+		}
+		if (report_has_ml)
+			has_ml = true;
+		else
+			all_ml = false;
+		pos += 2 + elem_len;
+	}
+
+	if (pos != end)
+		return -1;
+	if (!has_ml || !all_ml)
+		return len;
+	if (is_smd)
+		*is_smd = true;
+
+	pos = buf;
+
+	while ((size_t) (end - pos) >= 2) {
+		u8 id = pos[0];
+		size_t elem_len = pos[1];
+		struct hostapd_neighbor_entry *db_nr;
+		int report_len;
+
+		if (elem_len < 13 ||
+		    elem_len > (size_t) (end - pos - 2) ||
+		    id != WLAN_EID_NEIGHBOR_REPORT)
+			return -1;
+
+		db_nr = hostapd_neighbor_get(hapd, pos + 2, NULL);
+		report_len = wnm_prepare_smd_neighbor(out_pos, sizeof(out) -
+							(out_pos - out), pos,
+							2 + elem_len, db_nr);
+		if (report_len < 0)
+			return -1;
+		out_pos += report_len;
+		pos += 2 + elem_len;
+	}
+
+	if (pos != end || out_pos - out > (ptrdiff_t) buflen)
+		return -1;
+
+	os_memcpy(buf, out, out_pos - out);
+	return out_pos - out;
+}
+#endif /* CONFIG_IEEE80211BN */
 
 
 static int ieee802_11_send_bss_trans_mgmt_request(struct hostapd_data *hapd,
 						  const u8 *addr,
 						  u8 dialog_token,
+						  u8 reason,
 						  const u8 *query_cand_list,
 						  size_t query_cand_list_len)
 {
@@ -693,8 +975,10 @@ static int ieee802_11_send_bss_trans_mgmt_request(struct hostapd_data *hapd,
 	u8 req_mode = 0;
 	u8 *nr_pos;
 	struct hostapd_neighbor_entry *nr;
+	struct hostapd_neighbor_entry *recommended_nr = NULL;
 	struct wpabuf *nrbuf = NULL;
 	int include_nr = 0;
+	int recommendation_requested = 0;
 
 #ifdef CONFIG_MBO
 	size_t extra_len = 0, mbo_attrs_len = 0, mbo_ie_len;
@@ -707,10 +991,21 @@ static int ieee802_11_send_bss_trans_mgmt_request(struct hostapd_data *hapd,
 #ifdef CONFIG_IEEE80211BN
 	if (hapd->conf->smd.enabled)
 		include_nr = 1;
+	if (hapd->conf->smd.enabled &&
+	    reason == WNM_TRANSITION_REASON_ST_CANDIDATE_AP_RECOMMENDATION) {
+		recommendation_requested = 1;
+		recommended_nr = wnm_get_first_neighbor(hapd);
+		if (!recommended_nr)
+			return -1;
+	}
 #endif
 
 	if (include_nr) {
-		if (query_cand_list && query_cand_list_len) {
+		if (recommended_nr) {
+			nr_len = wpabuf_len(recommended_nr->nr) + 2;
+		} else if (recommendation_requested) {
+			nr_len = 0;
+		} else if (query_cand_list && query_cand_list_len) {
 			nr_len = wnm_candidate_list_nr_len(
 				hapd, query_cand_list,
 				query_cand_list + query_cand_list_len);
@@ -721,9 +1016,11 @@ static int ieee802_11_send_bss_trans_mgmt_request(struct hostapd_data *hapd,
 				nr_len += wpabuf_len(nr->nr) + 1 + 1;
 		}
 
-		nrbuf = wpabuf_alloc(nr_len);
-		if (nrbuf == NULL)
-			return -1;
+		if (nr_len) {
+			nrbuf = wpabuf_alloc(nr_len);
+			if (nrbuf == NULL)
+				return -1;
+		}
 	}
 
 #ifdef CONFIG_MBO
@@ -751,7 +1048,7 @@ static int ieee802_11_send_bss_trans_mgmt_request(struct hostapd_data *hapd,
 	mgmt->u.action.category = WLAN_ACTION_WNM;
 	mgmt->u.action.u.bss_tm_req.action = WNM_BSS_TRANS_MGMT_REQ;
 	mgmt->u.action.u.bss_tm_req.dialog_token = dialog_token;
-	if (include_nr)
+	if (include_nr && nr_len)
 		req_mode |= WNM_BSS_TM_REQ_PREF_CAND_LIST_INCLUDED;
 	mgmt->u.action.u.bss_tm_req.req_mode = req_mode;
 	mgmt->u.action.u.bss_tm_req.disassoc_timer = host_to_le16(0);
@@ -766,8 +1063,13 @@ static int ieee802_11_send_bss_trans_mgmt_request(struct hostapd_data *hapd,
 		   mgmt->u.action.u.bss_tm_req.req_mode,
 		   le_to_host16(mgmt->u.action.u.bss_tm_req.disassoc_timer),
 		   mgmt->u.action.u.bss_tm_req.validity_interval);
-	if (include_nr) {
-		if (query_cand_list && query_cand_list_len) {
+	if (include_nr && nr_len) {
+		if (recommended_nr) {
+			wpabuf_put_u8(nrbuf, WLAN_EID_NEIGHBOR_REPORT);
+			nr_pos = (u8 *) wpabuf_put(nrbuf, 1);
+			wpabuf_put_buf(nrbuf, recommended_nr->nr);
+			*nr_pos = ((u8 *) wpabuf_put(nrbuf, 0) - nr_pos - 1);
+		} else if (query_cand_list && query_cand_list_len) {
 			if (wnm_candidate_list_to_nr_buf(
 				    hapd, query_cand_list,
 				    query_cand_list + query_cand_list_len,
@@ -902,6 +1204,7 @@ static void ieee802_11_rx_bss_trans_mgmt_query(struct hostapd_data *hapd,
 		}
 #endif
 		ieee802_11_send_bss_trans_mgmt_request(hapd, addr, dialog_token,
+						       reason,
 						       query_list, query_list_len);
 	}
 }

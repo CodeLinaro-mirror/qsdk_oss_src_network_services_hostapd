@@ -688,6 +688,18 @@ static void hostapd_neighbor_add_11bn_subelements(struct hostapd_data *hapd,
 		wpabuf_put_data(nr, pos + 3, len - 3);
 	}
 
+	/* Tx Power Indication */
+	if (hostapd_is_uhr_enabled(hapd)) {
+		pos = buf;
+		end = hostapd_eid_tx_power_indication(hapd, pos);
+		len = end - pos;
+		if (len > 3) {
+			wpabuf_put_u8(nr, WNM_NEIGHBOR_TX_POWER_INDICATION);
+			wpabuf_put_u8(nr, len - 3);
+			wpabuf_put_data(nr, pos + 3, len - 3);
+		}
+	}
+
 	/* Supported Rates */
 	pos = buf;
 	end = hostapd_eid_supp_rates(hapd, pos);
