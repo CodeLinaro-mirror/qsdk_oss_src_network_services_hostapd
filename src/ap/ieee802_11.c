@@ -9373,11 +9373,6 @@ omit_rsnxe:
 
 	if (sta)
 		p = hostapd_eid_wfa_capab(hapd, sta, p);
-#ifdef CONFIG_QCN_EXTN
-	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
-						     IEEE80211_MODE_AP,
-						     sta);
-#endif /* CONFIG_QCN_EXTN */
 
 #ifdef CONFIG_IEEE80211BN
 	p = hostapd_eid_smd_ie_response(hapd, sta, p);
@@ -9393,6 +9388,10 @@ omit_rsnxe:
 
 	p = hostapd_eid_wmm(hapd, p, false);
 	p = hostapd_eid_mbo(hapd, p, buf + buflen - p);
+#ifdef CONFIG_QCN_EXTN
+	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
+						     IEEE80211_MODE_AP, sta);
+#endif /* CONFIG_QCN_EXTN */
 
 	if (!apply_inheritance || link->status != WLAN_STATUS_SUCCESS ||
 	    !assoc_sta || !assoc_hapd || hapd == assoc_hapd)
@@ -10709,12 +10708,6 @@ rsnxe_done:
 	}
 #endif /* CONFIG_IEEE80211BN */
 
-#ifdef CONFIG_QCN_EXTN
-		p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
-							  IEEE80211_MODE_AP,
-							  sta);
-#endif /* CONFIG_QCN_EXTN */
-
 #ifdef CONFIG_ENC_ASSOC
 	if (sta &&
 	    (sta->auth_alg == WLAN_AUTH_EPPKE ||
@@ -10820,12 +10813,6 @@ rsnxe_done:
 #endif /* CONFIG_ENC_ASSOC */
 
 #ifdef CONFIG_QCN_EXTN
-	/* WDS vendor IE in association response */
-	if (sta && sta->sta_extn.wds_ie_peer)
-		p = hostapd_eid_wds_ie_extn(hapd, p, end - p);
-#endif /* CONFIG_QCN_EXTN */
-
-#ifdef CONFIG_QCN_EXTN
 	hostapd_update_assoc_resp_with_hop_count_extn(hapd);
 #endif
 
@@ -10898,6 +10885,12 @@ rsnxe_done:
 	if (sta && (sta->flags & WLAN_STA_MULTI_AP))
 		p = hostapd_eid_multi_ap(hapd, p, end - p);
 
+#ifdef CONFIG_QCN_EXTN
+	/* WDS vendor IE in association response */
+	if (sta && sta->sta_extn.wds_ie_peer)
+		p = hostapd_eid_wds_ie_extn(hapd, p, end - p);
+#endif /* CONFIG_QCN_EXTN */
+
 #ifdef CONFIG_P2P
 	if (sta && sta->p2p_ie && hapd->p2p_group) {
 		struct wpabuf *p2p_resp_ie;
@@ -10951,6 +10944,11 @@ rsnxe_done:
 	p = hostapd_eid_mbo(hapd, p, end - p);
 
 	p = hostapd_eid_wfa_capab(hapd, sta, p);
+
+#ifdef CONFIG_QCN_EXTN
+	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
+						     IEEE80211_MODE_AP, sta);
+#endif /* CONFIG_QCN_EXTN */
 
 	send_len += (p - vendor_start);
 
