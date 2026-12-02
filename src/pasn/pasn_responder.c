@@ -825,6 +825,35 @@ pasn_resp_find_pmksa(struct pasn_data *pasn, const struct ieee80211_mgmt *mgmt,
 	return pmksa_cache_auth_get(pasn->pmksa, peer_addr, pmkid);
 }
 
+#ifdef CONFIG_IEEE80211BN
+/*
+ * Peer SMD indication: 1 if set, 0 if not, -1 if the Security Profile
+ * RSNXE is malformed or its SMD bit differs from the standalone RSNXE.
+ */
+static int pasn_peer_smd(const struct ieee802_11_elems *elems)
+{
+	const u8 *sp_rsnx;
+	size_t sp_rsnx_len;
+	bool smd;
+
+	smd = ieee802_11_rsnx_capab_len(elems->rsnxe, elems->rsnxe_len,
+					WLAN_RSNX_CAPAB_SMD);
+	if (!elems->security_profile)
+		return smd;
+
+	/* elems->security_profile points after the Extension ID; the helper
+	 * expects the element starting from the Element ID. */
+	sp_rsnx = security_profile_get_rsnx(elems->security_profile - 3,
+					       &sp_rsnx_len);
+	if (!sp_rsnx ||
+	    smd != ieee802_11_rsnx_capab_len(sp_rsnx, sp_rsnx_len,
+					     WLAN_RSNX_CAPAB_SMD))
+		return -1;
+
+	return smd;
+}
+#endif /* CONFIG_IEEE80211BN */
+
 int handle_auth_pasn_1(struct pasn_data *pasn,
 		       const u8 *own_addr, const u8 *peer_addr,
 		       const struct ieee80211_mgmt *mgmt, size_t len,
@@ -864,24 +893,35 @@ int handle_auth_pasn_1(struct pasn_data *pasn,
 		goto send_resp;
 	}
 #ifdef CONFIG_IEEE80211BN
+	int peer_smd;
 	struct hostapd_data *hapd = (struct hostapd_data *)pasn->cb_ctx;
 
-	/* Only include the SMD Identifier in PTK derivation if the peer
-	 * actually advertised SMD support via RSNXE bit 37; otherwise the
-	 * AP and STA would derive mismatching PTKs. */
+	peer_smd = pasn_peer_smd(&elems);
+
+	if (peer_smd < 0) {
+		wpa_printf(MSG_DEBUG,
+			   "PASN: Malformed or conflicting SMD indication from "
+			   MACSTR, MAC2STR(peer_addr));
+		status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+		goto send_resp;
+	}
+
 	if (!is_zero_ether_addr(hapd->conf->smd.smd_identifier)) {
-		if (ieee802_11_rsnx_capab_len(elems.rsnxe, elems.rsnxe_len,
-					      WLAN_RSNX_CAPAB_SMD)) {
+		if (peer_smd)
 			smd_identifier = hapd->conf->smd.smd_identifier;
-		} else {
-			wpa_printf(MSG_ERROR,
-				   "PASN: SMD configured (ID=" MACSTR
-				   ") but peer " MACSTR
-				   " did not advertise RSNXE SMD bit - "
-				   "excluding SMD Identifier from PTK derivation",
-				   MAC2STR(hapd->conf->smd.smd_identifier),
+		else
+			wpa_printf(MSG_DEBUG,
+				   "PASN: Peer " MACSTR
+				   " did not advertise SMD; non-SMD PTK "
+				   "derivation",
 				   MAC2STR(peer_addr));
-		}
+	} else if (peer_smd) {
+		wpa_printf(MSG_DEBUG,
+			   "PASN: Peer " MACSTR
+			   " advertised SMD but AP has no SMD; rejecting",
+			   MAC2STR(peer_addr));
+		status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+		goto send_resp;
 	}
 #endif /* CONFIG_IEEE80211BN */
 
