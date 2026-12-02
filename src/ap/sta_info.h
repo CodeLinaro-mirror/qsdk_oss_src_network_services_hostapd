@@ -234,6 +234,9 @@ struct smd_info {
 	u8 smd_timeout; /* Preparation Timeout, units of 64 TUs */
 	struct smd_caps caps; /* SMD capabilities */
 	struct smd_roam_ap_info *ap_list;  /* List of potential target APs */
+	/* ST Exec Response sent; roam is posted on its TX status */
+	bool exec_roam_pending;
+	u8 exec_roam_dialog_token;
 	int uhr_target_prep_timer; /* Target AP prep timer */
 	u8 *tgt_prep_timer_ctx; /* heap-allocated sta_addr copy passed to eloop */
 	struct hostapd_data *tgt_prep_timer_hapd;
