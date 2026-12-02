@@ -1429,7 +1429,7 @@ static bool wpa_scan_res_ok(struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid,
 		const u8 *sp = wpa_bss_get_ie_ext(
 			bss, WLAN_EID_EXT_SECURITY_PROFILE);
 
-		sp_ie_rsnx = security_profile_ie_get_rsnx(sp, &sp_rsnx_len);
+		sp_ie_rsnx = security_profile_get_rsnx(sp, &sp_rsnx_len);
 		if (sp_ie_rsnx && sp_rsnx_len >= 1)
 			rsnxe_capa |= sp_ie_rsnx[0];
 	}

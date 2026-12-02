@@ -1026,4 +1026,6 @@ struct security_profile_entry {
 int sec_prof_implied_key_mgmt(const int *profiles);
 const struct security_profile_entry * sec_prof_get(int p);
 
+const u8 * security_profile_get_rsnx(const u8 *sp, size_t *rsnx_len);
+
 #endif /* WPA_COMMON_H */
