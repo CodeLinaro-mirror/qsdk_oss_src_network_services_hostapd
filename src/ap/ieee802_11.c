@@ -15823,7 +15823,7 @@ get_min_psd_values(struct afc_sp_reg_info *afc_rsp_info, u16 freq, u16 cfreq,
 	s16 offset;
 	u16 modoffset;
 	u16 hbw = bw >> 1;
-	enum puncture_type punc_type;
+	enum puncture_type punc_type = PUNCTURE_TYPE_INVALID;
 	struct punct_mask pu_mask_l = {0}, pu_mask_r = {0},
 			  pu_mask_l_edge = {0}, pu_mask_r_edge = {0};
 	struct afc_freq_obj *afc_freq_info;
@@ -15852,10 +15852,11 @@ get_min_psd_values(struct afc_sp_reg_info *afc_rsp_info, u16 freq, u16 cfreq,
 		return;
 	}
 
-	punc_type = get_puncture_type_and_masks(bw, punc_bitmap,
-						&pu_mask_l_edge,
-						&pu_mask_l, &pu_mask_r,
-						&pu_mask_r_edge);
+	if (punc_bitmap)
+		punc_type = get_puncture_type_and_masks(bw, punc_bitmap,
+						      &pu_mask_l_edge,
+						      &pu_mask_l, &pu_mask_r,
+						      &pu_mask_r_edge);
 
 	for (i = adj_freq_start; i <= adj_freq_end; i++) {
 		offset = i - cfreq;
