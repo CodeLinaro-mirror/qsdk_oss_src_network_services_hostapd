@@ -23,7 +23,7 @@
 #ifdef CONFIG_QCN_EXTN
 #include "../../qcn_extns/cmn.h"
 #endif /* CONFIG_QCN_EXTN */
-#if defined(HOSTAPD_EXTERNAL_PLUGIN_TESTAPP) && defined(CONFIG_QCN_EXTN)
+#if defined(HOSTAPD_EXTERNAL_PLUGIN) && defined(CONFIG_QCN_EXTN)
 #include "../../qcn_extns/hostapd_if_plugin.h"
 #endif /* HOSTAPD_EXTERNAL_PLUGIN_TESTAPP && CONFIG_QCN_EXTN */
 #ifdef CONFIG_IEEE80211BN
@@ -558,7 +558,7 @@ struct hostapd_bss_config {
 	struct uhr_params_update_config uhr_params_update;
 #endif /* CONFIG_IEEE80211BN */
 #endif /* CONFIG_IEEE80211BN */
-#ifdef HOSTAPD_EXTERNAL_PLUGIN_TESTAPP
+#if defined(HOSTAPD_EXTERNAL_PLUGIN) && defined(CONFIG_QCN_EXTN)
 	struct hostapd_config_plugin plugin;
 #endif
 

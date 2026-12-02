@@ -554,8 +554,8 @@ struct sta_info {
 
 #ifdef CONFIG_PASN
 	struct pasn_data *pasn;
+#endif  /* CONFIG_PASN */
 	bool sec_prof_used;
-#endif /* CONFIG_PASN */
 
 	/* Vendor Specific OUI from associated STA */
 	u8 vendor_oui[3];
