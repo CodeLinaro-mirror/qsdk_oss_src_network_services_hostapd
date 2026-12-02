@@ -405,6 +405,26 @@ static void hostapd_free_mscs_data(struct hostapd_data *hapd,
 #endif /* CONFIG_IEEE80211AX */
 
 
+#ifdef CONFIG_IEEE80211BE
+static bool ap_sta_has_partner(struct hostapd_data *hapd,
+			       const struct sta_info *sta)
+{
+	struct hostapd_data *lhapd;
+
+	if (!hapd->mld)
+		return false;
+
+	/* Check partner links, excluding repurposed links. */
+	for_each_mld_link(lhapd, hapd) {
+		if (lhapd != hapd && ap_get_sta(lhapd, sta->addr))
+			return true;
+	}
+
+	return false;
+}
+#endif /* CONFIG_IEEE80211BE */
+
+
 int ap_sta_check_link_sta(struct hostapd_data *hapd, struct sta_info *sta,
 			  const u8 *link_addr)
 {
@@ -426,6 +446,16 @@ int ap_sta_check_link_sta(struct hostapd_data *hapd, struct sta_info *sta,
 	/* STA could have arrived with link address and MLD address swap */
 	lsta = ap_sta_get_by_link_addr(hapd, link_addr, sta);
 	if (lsta && lsta != sta) {
+		/* Only remove an MLD from its assoc link with no partner STAs. */
+		if (hostapd_sta_is_link_sta(hapd, lsta) ||
+		    ap_sta_has_partner(hapd, lsta)) {
+			wpa_printf(MSG_DEBUG,
+				   "%s: Skip removal of STA " MACSTR
+				   ": different association link or partner STA exists",
+				   __func__, MAC2STR(lsta->addr));
+			return 1;
+		}
+
 		if (!ap_sta_is_authorized(lsta)) {
 			hostapd_drv_sta_deauth(hapd, lsta->addr, WLAN_REASON_PREV_AUTH_NOT_VALID);
 			if (ap_sta_is_mld(hapd, lsta)) {
@@ -1316,6 +1346,7 @@ struct sta_info *ap_sta_get_by_link_addr(struct hostapd_data *hapd, const u8 *li
 					 struct sta_info *curr_sta)
 {
 	struct sta_info *sta;
+	int link_id = -1, assoc_link_id = -1;
 
 	if (!hapd || !link_addr)
 		return NULL;
@@ -1323,23 +1354,36 @@ struct sta_info *ap_sta_get_by_link_addr(struct hostapd_data *hapd, const u8 *li
 	/* link_addr is the station's primary (MLD/legacy) address */
 	sta = ap_get_sta(hapd, link_addr);
 	if (sta && sta != curr_sta)
-		return sta;
+		goto found;
 
 	/* Checking on current link STA is alone enough, others would have entry
  	 * in other hapd and would be found from ap_sta_get_from_obss. This is mainly
  	 * for SLO station whose MLD and link MAC would be different
  	 */
+#ifdef CONFIG_IEEE80211BE
 	for (sta = hapd->sta_list; sta; sta = sta->next) {
 		if (!sta->mld_info.mld_sta)
 			continue;
-		if (!sta->mld_info.links[hapd->mld_link_id].valid)
-			continue;
 		if (ether_addr_equal(sta->mld_info.links[hapd->mld_link_id].peer_addr,
 				     link_addr) && sta != curr_sta)
-			return sta;
+			goto found;
 	}
+#endif /* CONFIG_IEEE80211BE */
 
 	return NULL;
+
+found:
+#ifdef CONFIG_IEEE80211BE
+	if (sta->mld_info.mld_sta) {
+		link_id = hapd->mld_link_id;
+		assoc_link_id = sta->mld_assoc_link_id;
+	}
+#endif /* CONFIG_IEEE80211BE */
+	wpa_printf(MSG_DEBUG,
+		   "Found STA " MACSTR " with assoc link_id %d for link address "
+		   MACSTR " on link id=%d",
+		   MAC2STR(sta->addr), assoc_link_id, MAC2STR(link_addr), link_id);
+	return sta;
 }
 
 struct sta_info *ap_sta_get_from_obss(struct hostapd_data *hapd, const u8 *mld_addr,
