@@ -380,17 +380,6 @@ int dfs_get_used_n_chans(struct hostapd_iface *iface, int *seg1,
 static int dfs_channel_available(struct hostapd_channel_data *chan,
 				 enum dfs_channel_type type)
 {
-	if (type == DFS_NO_CAC_YET) {
-		/* Select only radar channel where CAC has not been
-		 * performed yet
-		 */
-		if ((chan->flag & HOSTAPD_CHAN_RADAR) &&
-		    (chan->flag & HOSTAPD_CHAN_DFS_MASK) ==
-		     HOSTAPD_CHAN_DFS_USABLE)
-			return 1;
-		return 0;
-	}
-
 	/*
 	 * When radar detection happens, CSA is performed. However, there's no
 	 * time for CAC, so radar channels must be skipped when finding a new
@@ -491,8 +480,8 @@ int dfs_chan_range_available(struct hostapd_hw_modes *mode,
 			     enum dfs_channel_type type)
 {
 	struct hostapd_channel_data *first_chan, *chan;
-	int i;
 	u32 bw = num_chan_to_bw(num_chans);
+	int i, is_usable = 0;
 
 	if (first_chan_idx + num_chans > mode->num_channels) {
 		wpa_printf(MSG_DEBUG,
@@ -527,12 +516,26 @@ int dfs_chan_range_available(struct hostapd_hw_modes *mode,
 			return 0;
 		}
 
-		if (!dfs_channel_available(chan, type)) {
+		if (type == DFS_NO_CAC_YET &&
+		    (chan->flag & HOSTAPD_CHAN_RADAR)) {
+			if ((chan->flag & HOSTAPD_CHAN_DFS_MASK) ==
+			    HOSTAPD_CHAN_DFS_UNAVAILABLE)
+				return 0;
+			/* Select only radar channel where CAC has not been
+			 * performed yet
+			 */
+			if ((chan->flag & HOSTAPD_CHAN_DFS_MASK) ==
+			    HOSTAPD_CHAN_DFS_USABLE)
+				is_usable = 1;
+		} else if (!dfs_channel_available(chan, type)) {
 			wpa_printf(MSG_DEBUG, "DFS: channel not available %d",
 				   first_chan->freq + i * 20);
 			return 0;
 		}
 	}
+
+	if (type == DFS_NO_CAC_YET)
+		return is_usable;
 
 	return 1;
 }
