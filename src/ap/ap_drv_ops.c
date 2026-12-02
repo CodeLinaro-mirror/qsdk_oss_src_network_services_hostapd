@@ -1546,21 +1546,24 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
 #endif
 	struct hostapd_channel_info info;
 
-	/* Use the first started, non-disabled BSS as the CAC initiator.
+	/* Use the first started, non-disabled BSS with an initialized driver
+	 * context as the CAC initiator.
 	 * If no BSS is started yet (e.g. enable_bss on a DFS channel before
 	 * setup completes), fall back to the first BSS pending re-enable
 	 * (reenable != REENABLE_REUSE_LINK) so we use the BSS being enabled
 	 * rather than a user-disabled bss[0] whose vdev the firmware would
 	 * bring up as AP after CAC completes. */
 	for (b = 0; b < iface->num_bss; b++) {
-		if (iface->bss[b]->started && !iface->bss[b]->disabled) {
+		if (iface->bss[b]->started && !iface->bss[b]->disabled &&
+		    iface->bss[b]->drv_priv) {
 			hapd = iface->bss[b];
 			break;
 		}
 	}
 	if (!hapd) {
 		for (b = 0; b < iface->num_bss; b++) {
-			if (iface->bss[b]->reenable != REENABLE_REUSE_LINK) {
+			if (iface->bss[b]->reenable != REENABLE_REUSE_LINK &&
+			    iface->bss[b]->drv_priv) {
 				hapd = iface->bss[b];
 				break;
 			}
@@ -1568,6 +1571,20 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
 	}
 	if (!hapd)
 		hapd = iface->bss[0];
+
+	if (!hapd->driver || !hapd->driver->start_dfs_cac || !cmode)
+		return 0;
+	if (!hapd->drv_priv) {
+		wpa_printf(MSG_ERROR,
+			   "Cannot start DFS CAC without a driver context");
+		return -1;
+	}
+
+	if (!iface->conf->ieee80211h) {
+		wpa_printf(MSG_ERROR, "Can't start DFS CAC, DFS functionality "
+			   "is not enabled");
+		return -1;
+	}
 
 	info = (struct hostapd_channel_info) {
 		.mode = mode,
