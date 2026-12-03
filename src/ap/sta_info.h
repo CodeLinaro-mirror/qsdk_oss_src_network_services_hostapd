@@ -839,6 +839,8 @@ static inline bool ap_sta_support_enc_assoc(struct hostapd_data *hapd,
 void set_valid_for_each_partner_link_sta(struct hostapd_data *hapd,
 					struct sta_info *psta,
 					int valid);
+void ap_free_partner_sta(struct hostapd_data *hapd,
+			 struct sta_info *sta, void *ctx);
 #endif /* CONFIG_IEEE80211BE */
 
 int hostapd_free_partner_link_stas(struct hostapd_data *hapd,
