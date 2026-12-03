@@ -3207,7 +3207,7 @@ prepare_802_1x_auth_resp(struct hostapd_data *hapd, struct sta_info *sta,
 			/* Derive own public key */
 			if (sta->eap_auth_data.ecdh) {
 				pub = crypto_ecdh_get_pubkey(
-					sta->eap_auth_data.ecdh, 1);
+					sta->eap_auth_data.ecdh, 0);
 				if (!pub) {
 					status =
 						WLAN_STATUS_UNSPECIFIED_FAILURE;
