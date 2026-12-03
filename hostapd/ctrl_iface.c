@@ -6166,10 +6166,42 @@ static int hostapd_ctrl_iface_chan_switch(struct hostapd_iface *iface,
 	 * cycle triggers DFS_PRE_CAC_EXPIRED for all previously-cleared
 	 * channels, resetting them to USABLE and causing a spurious CAC
 	 * restart on the next DFS_NOP_FINISHED event.
+	 *
+	 * When DFS Puncturing is enabled and the user is switching to the same channel
+	 * and BW as the current operating configuration, skip force_channel_switch and
+	 * use CSA instead.  The disable/re-enable cycle in force_channel_switch loses
+	 * the driver's puncture context.  With disable_csa_dfs,
+	 * ieee80211_abort_cac() is NOT called on radar detection, so the
+	 * channel context remains intact for CSA.
+	 * For a different channel or BW, force_channel_switch is used as
+	 * before since the user is performing a full channel change.
 	 */
 	if (iface->conf->disable_csa_dfs == 1 &&
-	    iface->state == HAPD_IFACE_DFS)
-		return hostapd_force_channel_switch(iface, &settings);
+	    iface->state == HAPD_IFACE_DFS) {
+		bool same_chan_bw = false;
+
+		if (iface->conf->use_ru_puncture_dfs) {
+			u8 seg0_idx = hostapd_get_oper_centr_freq_seg0_idx(iface->conf);
+
+			same_chan_bw =
+				settings.freq_params.freq == iface->freq &&
+				settings.freq_params.center_freq1 == (seg0_idx * 5 + 5000) &&
+				hostapd_chan_width_from_freq_params(&settings.freq_params) ==
+					hostapd_get_oper_chwidth(iface->conf);
+		}
+
+		if (!same_chan_bw)
+			return hostapd_force_channel_switch(iface, &settings);
+
+		wpa_printf(MSG_DEBUG,
+			   "chanswitch: disable_csa_dfs+DFS Puncturing: same channel "
+			   "(%d MHz cf1=%d chanwidth:%d) configured by user, using CSA to "
+			   "preserve driver punct context (punct_bitmap=0x%04x)",
+			   settings.freq_params.freq,
+			   settings.freq_params.center_freq1,
+			   hostapd_get_oper_chwidth(iface->conf),
+			   settings.freq_params.punct_bitmap);
+	}
 
 	/* Trigger mesh CSA before AP channel switch if mesh VAP present */
 	hostapd_ubus_mesh_switch_channel(iface, &settings);
