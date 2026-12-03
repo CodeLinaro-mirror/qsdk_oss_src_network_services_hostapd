@@ -12,6 +12,10 @@
 #include "hostapd.h"
 #include "hostapd_log.h"
 
+#ifndef CONFIG_NATIVE_WINDOWS
+#include <syslog.h>
+#endif /* CONFIG_NATIVE_WINDOWS */
+
 /* Returns hapd_log_module index, or -1 if str is not a known module name. */
 int hostapd_mod_str_to_idx(const char *str)
 {
@@ -136,110 +140,67 @@ const char * hostapd_mod_idx_to_str(int idx)
 }
 
 
-/* Returns HOSTAPD_LEVEL_* value, or -1 if str is not a known level name. */
-int hostapd_level_str_to_val(const char *str)
+/* Returns MSG_* value, or -1 if str is not a known level name. */
+int msg_level_str_to_val(const char *str)
 {
 	if (os_strcmp(str, "excessive") == 0)
-		return HOSTAPD_LEVEL_EXCESSIVE;
+		return MSG_EXCESSIVE;
+	if (os_strcmp(str, "msgdump") == 0)
+		return MSG_MSGDUMP;
 	if (os_strcmp(str, "debug") == 0)
-		return HOSTAPD_LEVEL_DEBUG;
+		return MSG_DEBUG;
 	if (os_strcmp(str, "info") == 0)
-		return HOSTAPD_LEVEL_INFO;
-	if (os_strcmp(str, "notice") == 0)
-		return HOSTAPD_LEVEL_NOTICE;
+		return MSG_INFO;
 	if (os_strcmp(str, "warning") == 0)
-		return HOSTAPD_LEVEL_WARNING;
+		return MSG_WARNING;
+	if (os_strcmp(str, "error") == 0)
+		return MSG_ERROR;
 	return -1;
 }
 
-
-const char * hostapd_level_val_to_str(int level)
+const char * msg_dump_val_to_str(int level)
 {
 	switch (level) {
-	case HOSTAPD_LEVEL_EXCESSIVE:
+	case MSG_EXCESSIVE:
 		return "excessive";
-	case HOSTAPD_LEVEL_DEBUG:
+	case MSG_MSGDUMP:
+		return "msgdump";
+	case MSG_DEBUG:
 		return "debug";
-	case HOSTAPD_LEVEL_INFO:
+	case MSG_INFO:
 		return "info";
-	case HOSTAPD_LEVEL_NOTICE:
-		return "notice";
-	case HOSTAPD_LEVEL_WARNING:
+	case MSG_WARNING:
 		return "warning";
+	case MSG_ERROR:
+		return "error";
 	default:
 		return "unknown";
 	}
 }
 
+static int is_legacy_module(unsigned int module)
+{
+	/* Power of 2 check: (x & (x-1)) == 0 iff x is a power of 2 */
+	return module != 0 && (module & (module - 1)) == 0 && module <= 0x40;
+}
 
 /*
  * Map a module argument to a hapd_log_module index.
  *
- * Legacy call sites pass a HOSTAPD_MODULE_* bitmask (0x01, 0x02, 0x04,
- * 0x08, 0x10, 0x40).  New call sites pass a HAPD_MOD_* index directly.
- * The legacy bitmasks are matched first; anything not recognised falls
- * through to the HAPD_MOD_* range check.
+ * All call sites now pass a HAPD_MOD_* index directly (the legacy
+ * HOSTAPD_MODULE_* bitmasks are no longer used here: their values
+ * overlap the low HAPD_MOD_* indices - e.g. HOSTAPD_MODULE_WPA
+ * (0x08) == HAPD_MOD_BEACON (8) - so the two numbering spaces can't
+ * be reliably told apart by value and must not be mixed in this
+ * parameter).
  *
  * Keep in sync with hostapd_mod_str_to_idx().
  */
 static int module_to_idx(unsigned int module)
 {
-	switch (module) {
-	case HOSTAPD_MODULE_IEEE80211:
-		return HAPD_MOD_MLME;
-	case HOSTAPD_MODULE_IEEE8021X:
-		return HAPD_MOD_8021X;
-	case HOSTAPD_MODULE_RADIUS:
-		return HAPD_MOD_RADIUS;
-	case HOSTAPD_MODULE_WPA:
-		return HAPD_MOD_WPA;
-	case HOSTAPD_MODULE_DRIVER:
-		return HAPD_MOD_DRV;
-	case HOSTAPD_MODULE_MLME:
-		return HAPD_MOD_MLME;
-	default:
-		/* New-API call site: module is a HAPD_MOD_* index. */
-		if (module < HAPD_MOD_MAX)
-			return (int)module;
-		return HAPD_MOD_CORE;
-	}
-}
-
-
-/*
- * Map HOSTAPD_LEVEL_* to MSG_* for the global wpa_debug_level comparison.
- * Default maps to MSG_INFO (conservative: unknown levels are not suppressed
- * by the global floor unless the threshold is set above INFO).
- */
-static int level_to_msg(int level)
-{
-	switch (level) {
-	case HOSTAPD_LEVEL_EXCESSIVE:
-		return MSG_EXCESSIVE;
-	case HOSTAPD_LEVEL_DEBUG:
-		return MSG_DEBUG;
-	case HOSTAPD_LEVEL_INFO:
-		return MSG_INFO;
-	case HOSTAPD_LEVEL_NOTICE:
-		return MSG_INFO;  /* NOTICE maps to MSG_INFO: same as hostapd_logger() */
-	case HOSTAPD_LEVEL_WARNING:
-		return MSG_WARNING;
-	default:
-		return MSG_INFO;
-	}
-}
-
-
-/*
- * Detect if a module value is a legacy HOSTAPD_MODULE_* bitmask.
- * Legacy bitmasks are powers of 2 (or combinations): 0x01, 0x02, 0x04, 0x08, 0x10, 0x40.
- * New-API indices are contiguous: 0..HAPD_MOD_MAX-1.
- * This helper distinguishes them by checking if the value is a power of 2 and <= 0x40.
- */
-static int is_legacy_module(unsigned int module)
-{
-	/* Power of 2 check: (x & (x-1)) == 0 iff x is a power of 2 */
-	return module != 0 && (module & (module - 1)) == 0 && module <= 0x40;
+	if (module < HAPD_MOD_MAX)
+		return (int)module;
+	return HAPD_MOD_CORE;
 }
 
 
@@ -249,56 +210,150 @@ int hostapd_log_is_enabled(struct hostapd_data *hapd,
 {
 	int idx;
 
-	/* 1. Global floor - checked before any BSS context work. */
-	if (level_to_msg(level) < wpa_debug_level)
-		return 0;
+	if (wpa_debug_level <= level)
+		return 1;
 
 	/* Guard against NULL hapd (early init or error path). */
 	if (!hapd || !hapd->conf)
-		return 1;  /* BSS not yet configured; global floor is sufficient */
+		return 1;  /* BSS not yet configured; module mask not available */
 
-	/* Validate level is in range [0, HOSTAPD_LEVEL_WARNING]. */
-	if (level < 0 || level > HOSTAPD_LEVEL_WARNING)
+	/* Validate level is in range [0, MSG_ERROR]. */
+	if (level < 0 || level > MSG_ERROR)
 		return 0;
 
-	/* 2. Peer MAC filter - if set, non-matching addr is suppressed.
+	/* 1. Peer MAC filter - if set, non-matching addr is suppressed.
 	 *    BSS-level messages (addr == NULL) bypass the peer filter. */
 	if (hapd->log_peer_filter_set && addr &&
 	    os_memcmp(hapd->log_peer_addr, addr, ETH_ALEN) != 0)
 		return 0;
 
 	/*
-	 * 3. Per-module bitmask: each bit position matches a HOSTAPD_LEVEL_*
-	 *    value.  A cleared bit suppresses that level for the module.
-	 *    Only applies to new-API indices (HAPD_MOD_*); legacy modules
-	 *    skip this check and use step 5 routing instead.
+	 * 2. Per-module bitmask: each bit position matches a MSG_* level.
+	 *    A cleared bit suppresses that level for the module. This mask
+	 *    is authoritative - it is intentionally independent of the
+	 *    global wpa_debug_level floor, so a module can be opened up to
+	 *    MSG_EXCESSIVE/MSG_DEBUG without having to raise verbosity
+	 *    globally.
 	 */
 	idx = module_to_idx(module);
 	if (!is_legacy_module(module)) {
 		if (!(hapd->log_module_mask[idx] & (1U << (unsigned int)level)))
-			return 0;
+		return 0;
 	}
-
-	if(hapd->log_module_mask[idx] & (1U << (unsigned int)level))
-		return 1;
-
-	if (level < hapd->conf->logger_stdout_level &&
-	    level < hapd->conf->logger_syslog_level)
-		return 0;
-
-	/*
-	 * 5. Module output routing via existing logger_stdout/logger_syslog
-	 *    bitmasks.  Only applies to legacy HOSTAPD_MODULE_* bitmask values.
-	 *    New call sites that pass a HAPD_MOD_* index bypass this check;
-	 *    their filtering is fully covered by the per-module mask in step 3.
-	 */
-	if (is_legacy_module(module) &&
-	    !(hapd->conf->logger_stdout & module) &&
-	    !(hapd->conf->logger_syslog & module))
-		return 0;
 
 	return 1;
 }
+
+
+/*
+ * Format a message for any module in enum hapd_log_module and emit it
+ * to syslog(); there is no stdout output path here.
+ *
+ * hostapd_logger()/hostapd_logger_cb (hostapd/main.c) only recognise the
+ * six legacy HOSTAPD_MODULE_* bitmask modules: every HAPD_MOD_* index
+ * outside that set gets no module name (switch falls to default) and is
+ * silently dropped by the conf->logger_stdout/logger_syslog bitmask check,
+ * since those bitmasks have no bit position for the newer indices. This
+ * builds the formatted message using hostapd_mod_idx_to_str(), which
+ * covers all HAPD_MOD_* modules, and emits it directly instead.
+ *
+ * Per-module/per-level mask and peer MAC filtering has already been
+ * applied by hostapd_log_is_enabled() by the time this runs; syslog
+ * emission below re-checks the level bit directly against
+ * hapd->log_module_mask[idx] (the same check LOG_STATUS reports, see
+ * hostapd_ctrl_iface_log_status()), rather than against the legacy
+ * logger_syslog_level threshold, since hapd may be NULL here.
+ */
+ static void hostapd_log_module_output(struct hostapd_data *hapd,
+						const u8 *addr, int idx, int level,
+						const char *txt, int len)
+ {
+	const char *module_str = hostapd_mod_idx_to_str(idx);
+	int maxlen;
+	char *format;
+
+	maxlen = len + 100;
+	format = os_malloc(maxlen);
+
+	if (!format)
+		return;
+	 if (hapd && hapd->conf && addr)
+		 os_snprintf(format, maxlen, "%s: STA " MACSTR "%s%s: %s",
+				 hapd->conf->iface, MAC2STR(addr),
+				 module_str ? " " : "", module_str ? module_str : "",
+				 txt);
+	 else if (hapd && hapd->conf)
+		 os_snprintf(format, maxlen, "%s:%s%s: %s",
+				 hapd->conf->iface, module_str ? " " : "",
+				 module_str ? module_str : "", txt);
+	 else if (addr)
+		 os_snprintf(format, maxlen, "STA " MACSTR "%s%s: %s",
+				 MAC2STR(addr), module_str ? " " : "",
+				 module_str ? module_str : "", txt);
+	 else
+		 os_snprintf(format, maxlen, "%s%s%s",
+				 module_str ? module_str : "",
+				 module_str ? ": " : "", txt);
+
+	 /*
+	  * hostapd_log_is_enabled() already approved this level for this
+	  * module via the per-module mask, independent of the global
+	  * wpa_debug_level floor; re-check the mask bit here rather than
+	  * relying on a stdout-oriented threshold, since hapd may be NULL.
+	  */
+
+ #ifndef CONFIG_NATIVE_WINDOWS
+	 if (hapd && (hapd->log_module_mask[idx] & (1U << (unsigned int)level))) {
+		 int priority;
+
+		 switch (level) {
+		 case MSG_EXCESSIVE:
+		 case MSG_MSGDUMP:
+		 case MSG_DEBUG:
+			 priority = LOG_DEBUG;
+			 break;
+		 case MSG_INFO:
+			 priority = LOG_INFO;
+			 break;
+		 case MSG_WARNING:
+		 case MSG_ERROR:
+		 default:
+			 priority = LOG_WARNING;
+			 break;
+		 }
+		 syslog(priority, "%s", format);
+	 }
+ #endif /* CONFIG_NATIVE_WINDOWS */
+
+
+	os_free(format);
+ }
+
+static void hostapd_log_process(void *ctx, const u8 *addr, unsigned int module, int level,
+		    const char *fmt, ...)
+{
+	va_list ap;
+	char *buf;
+	int buflen;
+	int len;
+
+	va_start(ap, fmt);
+	buflen = vsnprintf(NULL, 0, fmt, ap) + 1;
+	va_end(ap);
+
+	buf = os_malloc(buflen);
+	if (buf == NULL) {
+		wpa_printf(MSG_ERROR, "hostapd_logger: Failed to allocate "
+			   "message buffer");
+		return;
+	}
+	va_start(ap, fmt);
+	len = vsnprintf(buf, buflen, fmt, ap);
+	va_end(ap);
+	hostapd_log_module_output(ctx, addr, module, level, buf, len);
+	bin_clear_free(buf, buflen);
+}
+
 
 
 void hostapd_log(struct hostapd_data *hapd, const u8 *addr,
@@ -307,6 +362,7 @@ void hostapd_log(struct hostapd_data *hapd, const u8 *addr,
 {
 	char buf[512];
 	va_list ap;
+
 	if (!hostapd_log_is_enabled(hapd, addr, module, level))
 		return;
 
@@ -314,18 +370,8 @@ void hostapd_log(struct hostapd_data *hapd, const u8 *addr,
 	vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
 
-	/*
-	 * Route through hostapd_logger() to preserve existing output
-	 * formatting (iface name, module name, syslog routing) until
-	 * hostapd_logger() is removed in a later patch.
-	 *
-	 * Messages longer than 511 bytes are silently truncated; this
-	 * matches wpa_printf() behaviour and avoids heap allocation on
-	 * the hot path.  hostapd_logger() will re-allocate exactly the
-	 * truncated string, so no further truncation occurs.
-	 */
-	hostapd_logger(hapd, addr, module, level, "%s", buf);
-
+	hostapd_log_process(hapd, addr, module_to_idx(module), level,
+				  "%s", buf);
 }
 
 /*
@@ -350,7 +396,7 @@ void hostapd_log_set_module(struct hostapd_data *hapd,
                hapd->log_module_mask[mod] = 0x0000u;
        } else if (level == HAPD_LOG_SET_ALL) {
                hapd->log_module_mask[mod] = 0xFFFFu;
-       } else if (level >= 0 && level <= HOSTAPD_LEVEL_WARNING) {
+       } else if (level >= 0 && level <= MSG_ERROR) {
                hapd->log_module_mask[mod] |= (u16)(1U << (unsigned int)level);
        }
 }

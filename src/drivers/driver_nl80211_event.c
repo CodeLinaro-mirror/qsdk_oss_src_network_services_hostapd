@@ -2291,7 +2291,8 @@ static void mlme_event_mgmt(struct i802_bss *bss, struct nlattr *freq,
 	if (bitrate)
 		event.rx_mgmt.datarate = nla_get_u16(bitrate);
 
-	hostapd_log(bss->ctx, NULL, nl80211_fc_to_hostapd_logs(fc), HOSTAPD_LEVEL_DEBUG,
+	hostapd_log(bss->ctx, NULL,
+		nl80211_fc_to_hostapd_logs(fc), MSG_DEBUG,
 		"nl80211: RX frame da=" MACSTR " sa=" MACSTR " bssid=" MACSTR
 		" freq=%d ssi_signal=%d fc=0x%x seq_ctrl=0x%x stype=%u (%s) len=%u",
 		MAC2STR(mgmt->da), MAC2STR(mgmt->sa), MAC2STR(mgmt->bssid),

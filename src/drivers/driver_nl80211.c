@@ -5335,9 +5335,7 @@ static int wpa_driver_nl80211_send_mlme(struct i802_bss *bss, const u8 *data,
 	mgmt = (struct ieee80211_mgmt *) data;
 	fc = le_to_host16(mgmt->frame_control);
 
-	hostapd_log(bss->ctx, mgmt->da,
-			nl80211_fc_to_hostapd_logs(fc),
-			HOSTAPD_LEVEL_DEBUG,
+	wpa_printf(MSG_DEBUG,
 			"nl80211: send_mlme - da=" MACSTR " sa=" MACSTR
 			" bssid=" MACSTR
 			" noack=%d freq=%u no_cck=%d offchanok=%d"
