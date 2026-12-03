@@ -179,13 +179,33 @@ atf_allocate_peer_config(u8 *macaddr, struct atf_algo *algo)
 	return peer_config;
 }
 
+static int
+atf_clear_peer_configured(struct hostapd_data *hapd, struct sta_info *sta,
+			  void *ctx)
+{
+	if (sta->atf_peer.peer_cfg_ref == ctx) {
+		sta->atf_peer.atf_configured = false;
+		sta->atf_peer.peer_cfg_ref = NULL;
+	}
+
+	return 0;
+}
+
 void
 atf_free_peer_config(struct atf_peer_config *peer_config)
 {
 	struct atf_algo *algo = peer_config->algo;
+	int i;
 
 	if (!algo->num_peer_cfg)
 		return;
+
+	if (algo->iface) {
+		for (i = 0; i < algo->iface->num_bss; i++)
+			ap_for_each_sta(algo->iface->bss[i],
+					atf_clear_peer_configured,
+					peer_config);
+	}
 
 	algo->num_peer_cfg--;
 	dl_list_del(&peer_config->list);
