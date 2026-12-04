@@ -90,6 +90,27 @@ int wpas_temp_disabled(struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid)
 }
 
 
+/**
+ * wpas_bss_hop_count_unreachable - Check a scan result for hop count 255
+ * @bss: Scan result
+ * Returns: true if the beacon or probe response vendor IE carries hop count 255
+ *
+ * This is the advertised form of the same value that
+ * wpa_supplicant_check_hop_count() checks in the association response.
+ */
+static bool wpas_bss_hop_count_unreachable(const struct wpa_bss *bss)
+{
+	const u8 *vendor_ie = wpa_bss_get_vendor_ie(bss, OUI_QCA_MULTI_AP);
+
+	if (!vendor_ie)
+		return false;
+
+	/* Payload: OUI (3) + OUI type (1) + hop count (1) */
+	return vendor_ie[1] >= 5 && vendor_ie[5] == MULTI_AP_OUI_TYPE &&
+	       vendor_ie[6] == 255;
+}
+
+
 #ifndef CONFIG_NO_SCAN_PROCESSING
 /**
  * wpas_reenabled_network_time - Time until first network is re-enabled
@@ -1440,6 +1461,17 @@ static bool wpa_scan_res_ok(struct wpa_supplicant *wpa_s, struct wpa_ssid *ssid,
 	if (wpas_network_disabled(wpa_s, ssid)) {
 		if (debug_print)
 			wpa_dbg(wpa_s, MSG_DEBUG, "   skip - disabled");
+		return false;
+	}
+
+	/*
+	 * An AP that advertises hop count 255 cannot reach the controller. Skip
+	 * it before association instead of rejecting its association response.
+	 */
+	if (wpas_bss_hop_count_unreachable(bss)) {
+		if (debug_print)
+			wpa_dbg(wpa_s, MSG_DEBUG,
+				"   skip - hop count 255 advertised (controller unreachable)");
 		return false;
 	}
 
