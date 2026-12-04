@@ -8599,9 +8599,7 @@ static int hostapd_prepare_successor_pre_beacon(struct hostapd_iface *iface)
 
 	if (bss_succ->drv_priv != NULL &&
 	    bss_succ->drv_priv != iface->bss[0]->drv_priv) {
-		if (bss_succ->started)
-			return 1;
-		return 0;
+		return 1;
 	}
 
 	addr = bss_succ->own_addr;
