@@ -6376,6 +6376,10 @@ void hostapd_interface_deinit(struct hostapd_iface *iface)
 	wpa_printf(MSG_DEBUG, "%s(%p)", __func__, iface);
 	if (iface == NULL)
 		return;
+
+	/* The DFS radar timeout keeps iface as eloop_data. */
+	eloop_cancel_timeout(hostapd_dfs_radar_handling_timeout, iface, NULL);
+
 	hostapd_set_state(iface, HAPD_IFACE_DISABLED);
 
 	hostapd_cleanup_monitor_iface(iface);
