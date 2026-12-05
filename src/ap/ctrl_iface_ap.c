@@ -2106,6 +2106,7 @@ int hostapd_ctrl_iface_deauthenticate(struct hostapd_data *hapd,
 	struct sta_info *sta;
 	const char *pos;
 	u16 reason = WLAN_REASON_PREV_AUTH_NOT_VALID;
+	struct hostapd_data *assoc_hapd = hapd;
 
 	wpa_dbg(hapd->msg_ctx, MSG_DEBUG, "CTRL_IFACE DEAUTHENTICATE %s",
 		txtaddr);
@@ -2148,14 +2149,61 @@ int hostapd_ctrl_iface_deauthenticate(struct hostapd_data *hapd,
 #endif /* CONFIG_P2P_MANAGER */
 
 	sta = ap_get_sta(hapd, addr);
+#ifdef CONFIG_IEEE80211BE
+	/*
+	 * A steering/mesh agent (e.g. prplMesh) may target the MLD MAC on a
+	 * link where the STA has no sta_info (observed: iface wlan1_link0,
+	 * link_id=-1). ap_get_sta() is link-local, so without this fallback the
+	 * driver peer is removed but the hostapd MLD sta_info is left stale
+	 * (ASSOC|MFP|AUTHORIZED) until the inactivity timer, and a quick
+	 * reassociation is then rejected with a spurious SA Query (status 0x1e).
+	 * Resolve across the affiliated MLD links and operate on the association-link
+	 * STA so the removal tears down the whole MLD peer.
+	 */
+	if (!sta && hapd->conf->mld_ap) {
+		struct hostapd_data *lhapd;
+
+		for_each_mld_link(lhapd, hapd) {
+			sta = ap_get_sta(lhapd, addr);
+			if (sta) {
+				assoc_hapd = lhapd;
+				break;
+			}
+		}
+	}
+	if (sta && ap_sta_is_mld(assoc_hapd, sta)) {
+		struct hostapd_data *a_hapd;
+		struct sta_info *assoc_sta;
+
+		assoc_sta = hostapd_ml_get_assoc_sta(assoc_hapd, sta, &a_hapd);
+		if (assoc_sta) {
+			sta = assoc_sta;
+			assoc_hapd = a_hapd;
+		}
+	}
+#endif /* CONFIG_IEEE80211BE */
 	if (os_strstr(txtaddr, " tx=0")) {
-		hostapd_drv_sta_remove(hapd, addr);
-		if (sta)
-			ap_free_sta(hapd, sta);
+#ifdef CONFIG_IEEE80211BE
+		if (sta && ap_sta_is_mld(assoc_hapd, sta)) {
+			/*
+			 * Full MLD teardown: remove the driver peer and free the
+			 * sta_info on the association link and every affiliated
+			 * link. Freeing only the assoc-link sta_info would leave
+			 * stale per-link records (ASSOC|MFP|AUTHORIZED) that
+			 * re-trigger a spurious SA Query on the next reassoc.
+			 */
+			ap_sta_cleanup_all(assoc_hapd, sta, NULL);
+		} else
+#endif /* CONFIG_IEEE80211BE */
+		{
+			hostapd_drv_sta_remove(assoc_hapd, addr);
+			if (sta)
+				ap_free_sta(assoc_hapd, sta);
+		}
 	} else {
-		hostapd_drv_sta_deauth(hapd, addr, reason);
+		hostapd_drv_sta_deauth(assoc_hapd, addr, reason);
 		if (sta)
-			ap_sta_deauthenticate(hapd, sta, reason);
+			ap_sta_deauthenticate(assoc_hapd, sta, reason);
 		else if (addr[0] == 0xff)
 			hostapd_free_stas(hapd);
 	}
@@ -2171,6 +2219,7 @@ int hostapd_ctrl_iface_disassociate(struct hostapd_data *hapd,
 	struct sta_info *sta;
 	const char *pos;
 	u16 reason = WLAN_REASON_PREV_AUTH_NOT_VALID;
+	struct hostapd_data *assoc_hapd = hapd;
 
 	wpa_dbg(hapd->msg_ctx, MSG_DEBUG, "CTRL_IFACE DISASSOCIATE %s",
 		txtaddr);
@@ -2213,14 +2262,61 @@ int hostapd_ctrl_iface_disassociate(struct hostapd_data *hapd,
 #endif /* CONFIG_P2P_MANAGER */
 
 	sta = ap_get_sta(hapd, addr);
+#ifdef CONFIG_IEEE80211BE
+	/*
+	 * A steering/mesh agent (e.g. prplMesh) may target the MLD MAC on a
+	 * link where the STA has no sta_info (observed: iface wlan1_link0,
+	 * link_id=-1). ap_get_sta() is link-local, so without this fallback the
+	 * driver peer is removed but the hostapd MLD sta_info is left stale
+	 * (ASSOC|MFP|AUTHORIZED) until the inactivity timer, and a quick
+	 * reassociation is then rejected with a spurious SA Query (status 0x1e).
+	 * Resolve across the affiliated MLD links and operate on the association-link
+	 * STA so the removal tears down the whole MLD peer.
+	 */
+	if (!sta && hapd->conf->mld_ap) {
+		struct hostapd_data *lhapd;
+
+		for_each_mld_link(lhapd, hapd) {
+			sta = ap_get_sta(lhapd, addr);
+			if (sta) {
+				assoc_hapd = lhapd;
+				break;
+			}
+		}
+	}
+	if (sta && ap_sta_is_mld(assoc_hapd, sta)) {
+		struct hostapd_data *a_hapd;
+		struct sta_info *assoc_sta;
+
+		assoc_sta = hostapd_ml_get_assoc_sta(assoc_hapd, sta, &a_hapd);
+		if (assoc_sta) {
+			sta = assoc_sta;
+			assoc_hapd = a_hapd;
+		}
+	}
+#endif /* CONFIG_IEEE80211BE */
 	if (os_strstr(txtaddr, " tx=0")) {
-		hostapd_drv_sta_remove(hapd, addr);
-		if (sta)
-			ap_free_sta(hapd, sta);
+#ifdef CONFIG_IEEE80211BE
+		if (sta && ap_sta_is_mld(assoc_hapd, sta)) {
+			/*
+			 * Full MLD teardown: remove the driver peer and free the
+			 * sta_info on the association link and every affiliated
+			 * link. Freeing only the assoc-link sta_info would leave
+			 * stale per-link records (ASSOC|MFP|AUTHORIZED) that
+			 * re-trigger a spurious SA Query on the next reassoc.
+			 */
+			ap_sta_cleanup_all(assoc_hapd, sta, NULL);
+		} else
+#endif /* CONFIG_IEEE80211BE */
+		{
+			hostapd_drv_sta_remove(assoc_hapd, addr);
+			if (sta)
+				ap_free_sta(assoc_hapd, sta);
+		}
 	} else {
-		hostapd_drv_sta_disassoc(hapd, addr, reason);
+		hostapd_drv_sta_disassoc(assoc_hapd, addr, reason);
 		if (sta)
-			ap_sta_disassociate(hapd, sta, reason);
+			ap_sta_disassociate(assoc_hapd, sta, reason);
 		else if (addr[0] == 0xff)
 			hostapd_free_stas(hapd);
 	}
