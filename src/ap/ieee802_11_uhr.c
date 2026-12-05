@@ -83,6 +83,10 @@ u8 * hostapd_eid_uhr_capab(struct hostapd_data *hapd, u8 *eid,
 	os_memcpy(cap->mac, uhr_cap->mac, sizeof(cap->mac));
 	os_memcpy(cap->phy, uhr_cap->phy, sizeof(cap->phy));
 
+	if (!hapd->iconf->npca_support ||
+	    !mode->npca_info[opmode].npca_supported)
+		cap->mac[0] &= (u8) ~UHR_MACCAP_NPCA_SUPP;
+
 	/* Driver supports DPS Assist Support but disabled by user. */
 	if ((uhr_cap->mac[0] & UHR_MACCAP_DPS_ASSIST) &&
 	    hapd->conf->dps_assist == FEATURE_DISABLED)

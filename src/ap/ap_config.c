@@ -549,6 +549,7 @@ struct hostapd_config * hostapd_config_defaults(void)
 #endif /* CONFIG_IEEE80211BE */
 
 #ifdef CONFIG_IEEE80211BN
+	conf->npca_support = true;
 	conf->npca_enable = 0;
 	conf->npca_primary_channel = 0;
 	conf->npca_punct_bitmap = 0;
@@ -2284,6 +2285,14 @@ int hostapd_config_check_npca_config(struct hostapd_config *conf)
 	int seg0, npca_chan;
 	bool in_secondary;
 	int bw_mhz;
+
+	if (!conf->npca_support) {
+		if (conf->npca_enable)
+			wpa_printf(MSG_INFO,
+				   "NPCA disabled by npca_support=0");
+		conf->npca_enable = false;
+		return 0;
+	}
 
 	if (!conf->npca_enable)
 		return 0;
