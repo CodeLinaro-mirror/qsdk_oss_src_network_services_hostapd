@@ -1327,6 +1327,9 @@ void hostapd_event_sta_opmode_changed(struct hostapd_data *hapd, const u8 *addr,
 			MACSTR " %s", MAC2STR(addr), txt);
 	}
 
+	if (chan_width != CHAN_WIDTH_UNKNOWN)
+		sta->cur_chan_width = chan_width;
+
 	if (rx_nss != 0xff) {
 		wpa_msg(hapd->msg_ctx, MSG_INFO, STA_OPMODE_N_SS_CHANGED
 			MACSTR " %d", MAC2STR(addr), rx_nss);
