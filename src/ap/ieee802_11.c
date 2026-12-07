@@ -5145,6 +5145,7 @@ static void handle_auth_pasn(struct hostapd_data *hapd, struct sta_info *sta,
 		if (sta->sec_prof_used)
 			sta->pasn->sec_prof_used = true;
 
+		sta->pasn->defer_sta_cleanup = false;
 		hapd_pasn_update_params(hapd, sta, mgmt, len);
 
 		ret = handle_auth_pasn_1(sta->pasn, hapd->own_addr, sta->addr,
@@ -5152,10 +5153,20 @@ static void handle_auth_pasn(struct hostapd_data *hapd, struct sta_info *sta,
 		wpabuf_free(sta->pasn->frame);
 		sta->pasn->frame = NULL;
 		if (ret < 0) {
-			hostapd_drv_set_secure_ranging_ctx(hapd, hapd->own_addr,
-							   sta->addr, 0, 0,
-							   NULL, 0, NULL, 1);
-			ap_free_sta(hapd, sta);
+			if (sta->pasn->defer_sta_cleanup) {
+				/* An EPPKE Authentication frame 2 with failure
+				 * status was queued for transmission. Do not
+				 * delete the peer immediately. Defer until TX
+				 * completion is received.
+				 */
+				wpa_printf(MSG_DEBUG,
+					   "EPPKE: Defer STA removal to Auth TX status callback");
+			} else {
+				hostapd_drv_set_secure_ranging_ctx(
+					hapd, hapd->own_addr, sta->addr, 0, 0,
+					NULL, 0, NULL, 1);
+				ap_free_sta(hapd, sta);
+			}
 		}
 	} else if (trans_seq == WLAN_AUTH_TR_SEQ_PASN_AUTH3) {
 		if (!sta->pasn) {
@@ -12495,6 +12506,18 @@ fail:
 		success_status = true;
 	}
 #endif  /* CONFIG_IEEE8021X_AUTH */
+#ifdef CONFIG_ENC_ASSOC
+	if (!success_status && auth_alg == WLAN_AUTH_EPPKE &&
+	    auth_transaction == WLAN_AUTH_TR_SEQ_PASN_AUTH2) {
+		if (sta->pasn && sta->pasn->defer_sta_cleanup) {
+			hostapd_drv_set_secure_ranging_ctx(hapd, hapd->own_addr,
+							   sta->addr, 0, 0,
+							   NULL, 0, NULL, 1);
+			ap_free_sta(hapd, sta);
+		}
+		return;
+	}
+#endif /* CONFIG_ENC_ASSOC */
 	if (!success_status && sta->added_unassoc) {
 		hostapd_drv_sta_remove(hapd, sta->addr);
 		sta->added_unassoc = 0;

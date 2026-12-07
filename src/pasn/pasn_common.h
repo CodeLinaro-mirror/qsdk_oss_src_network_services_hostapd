@@ -59,6 +59,7 @@ struct pasn_data {
 	int group_cipher;
 	int group_mgmt_cipher;
 	u16 rsn_capab;
+	bool defer_sta_cleanup;
 
 #ifdef CONFIG_SAE
 	struct sae_pt *pt;
