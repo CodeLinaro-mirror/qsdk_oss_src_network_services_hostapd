@@ -13099,15 +13099,31 @@ int hostapd_handle_vendor_elements_update(struct hostapd_data *hapd,
 	if (is_bcn_update_needed) {
 		if (hapd->beacon_set_done && hapd->started &&
 		    ieee802_11_set_beacon(hapd) < 0) {
+			struct hostapd_data *tx_hapd = hostapd_mbssid_get_tx_bss(hapd);
+			int ret;
+
 			wpa_printf(MSG_ERROR, "Failed to update beacons with vendor elements");
 			if (os_strcmp(cmd, "vendor_elements_add") == 0) {
-				if (hostapd_handle_vendor_elements_remove(conf, buf) < 0)
+				ret = hostapd_handle_vendor_elements_remove(conf, buf);
+				if (!ret) {
+					if (tx_hapd && tx_hapd != hapd)
+						conf->available_vendor_elem_size +=
+									wpabuf_len(buf);
+				} else {
 					wpa_printf(MSG_ERROR,
 						   "Rollback: failed to remove vendor elements");
+				}
 			} else if (os_strcmp(cmd, "vendor_elements_remove") == 0) {
-				if (hostapd_handle_vendor_elements_add(hapd, conf, buf, is_bcn_update_needed) < 0)
+				ret = hostapd_handle_vendor_elements_add(hapd, conf, buf,
+									 is_bcn_update_needed);
+				if (!ret) {
+					if (tx_hapd && tx_hapd != hapd)
+						conf->available_vendor_elem_size -=
+							wpabuf_len(buf);
+				} else {
 					wpa_printf(MSG_ERROR,
 						   "Rollback: failed to add vendor elements");
+				}
 			}
 			wpabuf_free(buf);
 			return -1;
