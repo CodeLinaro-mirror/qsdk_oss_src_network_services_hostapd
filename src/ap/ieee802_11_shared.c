@@ -712,7 +712,7 @@ u8 * hostapd_eid_ext_capab(struct hostapd_data *hapd, u8 *eid,
 			*pos |= BIT(WLAN_EXT_CAPAB_FTM_INITIATOR % 8);
 		} else {
 			if( i == WLAN_EXT_CAPAB_FTM_INITIATOR / 8)
-				*pos |= ~BIT(WLAN_EXT_CAPAB_FTM_INITIATOR % 8);
+				*pos &= ~BIT(WLAN_EXT_CAPAB_FTM_INITIATOR % 8);
 		}
 	}
 
