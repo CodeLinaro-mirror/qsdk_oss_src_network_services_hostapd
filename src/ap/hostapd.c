@@ -7204,6 +7204,84 @@ fail:
 
 
 /**
+ * hostapd_mld_bssid_holder - Find the BSS of an MLD that already uses a BSSID
+ * @interfaces: All hostapd interfaces
+ * @mld: AP MLD the new link would join (may be NULL for non-MLD)
+ * @bssid: BSSID of the new link
+ *
+ * Only a BSS that is started counts as a holder. The kernel's duplicate
+ * MAC check validates started AP vdevs only, so a link that is attached
+ * to an interface but not started (for example a link pre-created with
+ * the radio base address and never brought up) does not hold its BSSID
+ * on the air. Such a link is left to hostapd_check_dup_link(), which
+ * compares the hardware index and frequency of the partner links.
+ * An all-zero BSSID is not configured and is never treated as a duplicate.
+ *
+ * Returns: the started BSS holding @bssid in @mld, or %NULL if none does
+ */
+static struct hostapd_data *
+hostapd_mld_bssid_holder(struct hapd_interfaces *interfaces,
+			 struct hostapd_mld *mld, const u8 *bssid)
+{
+	size_t i, j;
+
+	if (!mld || is_zero_ether_addr(bssid))
+		return NULL;
+
+	for (i = 0; i < interfaces->count; i++) {
+		struct hostapd_iface *iface = interfaces->iface[i];
+
+		for (j = 0; j < iface->num_bss; j++) {
+			struct hostapd_data *hapd = iface->bss[j];
+
+			if (hapd->mld == mld && hapd->started &&
+			    os_memcmp(hapd->conf->bssid, bssid, ETH_ALEN) == 0)
+				return hapd;
+		}
+	}
+
+	return NULL;
+}
+
+
+/**
+ * hostapd_iface_find_pending_bss - Find an added BSS that is waiting for CAC
+ * @iface: Interface the new BSS would be added to
+ * @ifname: Interface name of the new BSS
+ * @bssid: BSSID of the new BSS
+ *
+ * A BSS added while its interface is waiting for CAC (HAPD_IFACE_DFS) stays
+ * attached to the interface without being started until the CAC completes. A
+ * caller that has not seen the BSS in the running MLD yet repeats the add
+ * meanwhile. The same BSS is identified by the interface name and the BSSID.
+ * Outside the CAC state a BSS that is not started is not waiting for CAC, so
+ * nothing is reported. An all-zero BSSID is not configured and never matches.
+ *
+ * Returns: the pending BSS, or %NULL if there is none
+ */
+static struct hostapd_data *
+hostapd_iface_find_pending_bss(struct hostapd_iface *iface, const char *ifname,
+			       const u8 *bssid)
+{
+	size_t i;
+
+	if (iface->state != HAPD_IFACE_DFS || is_zero_ether_addr(bssid))
+		return NULL;
+
+	for (i = 0; i < iface->num_bss; i++) {
+		struct hostapd_data *hapd = iface->bss[i];
+
+		if (hapd && !hapd->started &&
+		    os_strcmp(hapd->conf->iface, ifname) == 0 &&
+		    os_memcmp(hapd->conf->bssid, bssid, ETH_ALEN) == 0)
+			return hapd;
+	}
+
+	return NULL;
+}
+
+
+/**
  * hostapd_check_dup_link - Check if an MLD link add request is a duplicate
  * @tmp_hapd: Existing hostapd_data for the ifname requested for the new link
  * @new_channel: Channel of new BSS
@@ -7273,6 +7351,23 @@ hostapd_find_iface_by_phy(struct hapd_interfaces *interfaces,
 
 
 /**
+ * hostapd_log_bss_add_fail - Log the BSS whose ADD failed, with its address
+ * @conf: Configuration read for the BSS being added
+ * @config_fname: Configuration file of the BSS
+ * @reason: Why the ADD was refused
+ */
+static void hostapd_log_bss_add_fail(struct hostapd_config *conf,
+				     const char *config_fname,
+				     const char *reason)
+{
+	wpa_printf(MSG_ERROR, "Failed to add BSS from %s: %s",
+		   config_fname, reason);
+	wpa_printf(MSG_ERROR, "  iface %s bssid " MACSTR,
+		   conf->bss[0]->iface, MAC2STR(conf->bss[0]->bssid));
+}
+
+
+/**
  * hostapd_interface_init_bss - Read configuration file and init BSS data
  *
  * This function is used to parse configuration file for a BSS. This BSS is
@@ -7282,16 +7377,24 @@ hostapd_find_iface_by_phy(struct hapd_interfaces *interfaces,
  *
  * This is similar to hostapd_interface_init(), but for a case where the
  * configuration is used to add a single BSS instead of all BSSes for a radio.
+ *
+ * If @already_added is not %NULL, it is set when the same BSS is already added
+ * to the interface and waiting to start. Nothing is added in that case and the
+ * interface is returned, so a repeated add is a no-op for the caller.
  */
 struct hostapd_iface *
 hostapd_interface_init_bss(struct hapd_interfaces *interfaces, const char *phy,
-			   const char *config_fname, int debug)
+			   const char *config_fname, int debug,
+			   bool *already_added)
 {
 	struct hostapd_iface *new_iface = NULL, *iface = NULL;
-	struct hostapd_data *hapd;
+	struct hostapd_data *hapd, *holder;
 	struct hostapd_config *conf;
 	int k;
 	size_t bss_idx;
+
+	if (already_added)
+		*already_added = false;
 
 	if (!phy || !*phy)
 		return NULL;
@@ -7314,32 +7417,67 @@ hostapd_interface_init_bss(struct hapd_interfaces *interfaces, const char *phy,
 
 		/* Add new BSS to existing iface */
 		if (conf->num_bss > 1) {
-			wpa_printf(MSG_ERROR, "Multiple BSSes specified in BSS-config");
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "multiple BSSes in config");
 			hostapd_config_free(conf);
 			return NULL;
 		}
 
 		if (hostapd_csa_in_progress(iface)) {
-			wpa_printf(MSG_ERROR, "Channel switch in progress, cannot add bss");
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "channel switch in progress");
 			hostapd_config_free(conf);
 			return NULL;
 		}
 
 		ifname = conf->bss[0]->iface;
 		if (ifname[0] == '\0') {
-			wpa_printf(MSG_ERROR,
-				   "Invalid interface name %s", ifname);
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "invalid interface name");
 			hostapd_config_free(conf);
 			return NULL;
 		}
 		tmp_hapd = hostapd_interfaces_get_hapd(interfaces, ifname);
 		if (tmp_hapd) {
-			wpa_printf(MSG_ERROR,
+			wpa_printf(MSG_DEBUG,
 				   "Interface name %s already in use", ifname);
+			holder = hostapd_mld_bssid_holder(interfaces,
+							  tmp_hapd->mld,
+							  conf->bss[0]->bssid);
+			if (holder) {
+				hostapd_log_bss_add_fail(conf, config_fname,
+							 "duplicate MLD link BSSID");
+				wpa_printf(MSG_ERROR,
+					   "  held by MLD %s link %d iface %s",
+					   holder->mld->name,
+					   holder->mld_link_id,
+					   holder->conf->iface);
+				wpa_printf(MSG_ERROR,
+					   "  iw dev %s addr " MACSTR " link %d addr " MACSTR,
+					   holder->mld->name,
+					   MAC2STR(holder->mld->mld_addr),
+					   holder->mld_link_id,
+					   MAC2STR(holder->conf->bssid));
+				hostapd_config_free(conf);
+				return NULL;
+			}
+			if (already_added &&
+			    hostapd_iface_find_pending_bss(iface, ifname,
+							   conf->bss[0]->bssid)) {
+				wpa_printf(MSG_DEBUG,
+					   "BSS %s bssid " MACSTR
+					   " is already added and waiting to start, ignoring repeated add",
+					   ifname, MAC2STR(conf->bss[0]->bssid));
+				*already_added = true;
+				hostapd_config_free(conf);
+				return iface;
+			}
 			if (!conf->bss[0]->mld_ap || !tmp_hapd->conf->mld_ap ||
 			    (iface->current_hw_info &&
 			     hostapd_check_dup_link(tmp_hapd, conf->channel,
 						    iface->current_hw_info->hw_idx))) {
+				hostapd_log_bss_add_fail(conf, config_fname,
+							 "interface name in use");
 				hostapd_config_free(conf);
 				return NULL;
 			}
@@ -7357,14 +7495,37 @@ hostapd_interface_init_bss(struct hapd_interfaces *interfaces, const char *phy,
 			iface->conf->last_bss = tmp_conf[0];
 		}
 		if (tmp_bss == NULL || tmp_conf == NULL) {
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "out of memory");
 			hostapd_config_free(conf);
 			return NULL;
 		}
 		bss = iface->conf->bss[iface->conf->num_bss] = conf->bss[0];
 		iface->conf->num_bss++;
 
+		/* Validate the iface configuration including the new link before
+		 * committing it. The link ID is allocated and the BSS stays on
+		 * the iface until the ADD is reported as done, so a link that
+		 * fails the check here must not be left behind for a later
+		 * (possibly SET-time) check to trip over. */
+		if (hostapd_config_check(iface->conf, 0)) {
+			wpa_printf(MSG_ERROR,
+				   "Rejecting link add for %s: configuration check failed",
+				   ifname);
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "configuration check failed");
+			iface->conf->num_bss--;
+			iface->conf->bss[iface->conf->num_bss] = NULL;
+			conf->num_bss--;
+			conf->bss[0] = NULL;
+			hostapd_config_free(conf);
+			return NULL;
+		}
+
 		hapd = hostapd_alloc_bss_data(iface, iface->conf, bss);
 		if (hapd == NULL) {
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "BSS data allocation failed");
 			iface->conf->num_bss--;
 			hostapd_config_free(conf);
 			return NULL;
@@ -7380,6 +7541,8 @@ hostapd_interface_init_bss(struct hapd_interfaces *interfaces, const char *phy,
 			wpa_printf(MSG_ERROR,
 				   "BSS capability validation failed for %s",
 				   hapd->conf->iface);
+			hostapd_log_bss_add_fail(conf, config_fname,
+						 "BSS capability validation failed");
 			iface->conf->num_bss--;
 			hostapd_config_free(conf);
 			return NULL;
@@ -7411,6 +7574,8 @@ hostapd_interface_init_bss(struct hapd_interfaces *interfaces, const char *phy,
 	    !hostapd_drv_none(iface->bss[bss_idx])) {
 		wpa_printf(MSG_ERROR, "Interface name not specified in %s",
 			   config_fname);
+		wpa_printf(MSG_ERROR, "  bssid " MACSTR,
+			   MAC2STR(iface->conf->bss[bss_idx]->bssid));
 		if (new_iface)
 			hostapd_interface_deinit_free(new_iface);
 		return NULL;
@@ -8159,7 +8324,7 @@ int hostapd_add_iface(struct hapd_interfaces *interfaces, char *buf)
 	struct hostapd_config *conf = NULL;
 	struct hostapd_iface *hapd_iface = NULL, *new_iface = NULL;
 	struct hostapd_data *hapd;
-	bool setup_bss;
+	bool setup_bss, already_added = false;
 	char *ptr;
 	size_t i, j;
 	const char *conf_file = NULL, *phy_name = NULL;
@@ -8176,9 +8341,12 @@ int hostapd_add_iface(struct hapd_interfaces *interfaces, char *buf)
 			return -1;
 
 		hapd_iface = hostapd_interface_init_bss(interfaces, phy_name,
-							conf_file, 0);
+							conf_file, 0,
+							&already_added);
 		if (!hapd_iface)
 			return -1;
+		if (already_added)
+			return 0;
 		for (j = 0; j < interfaces->count; j++) {
 			if (interfaces->iface[j] == hapd_iface)
 				break;

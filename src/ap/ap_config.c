@@ -1977,19 +1977,21 @@ static int hostapd_config_check_bss(struct hostapd_bss_config *bss,
 			   "Enabling beacon protection as IEEE 802.11be is enabled for this BSS");
 	}
 
-	/* Avoid duplicate radio link in same MLD by comparing the interface name
-	 * of all the other 11BE capable bss configured and ensure that it does
-	 * not have same interface name.
+	/* The links of an AP MLD share the interface name of the MLD (every
+	 * link is configured with the MLD iface), so a shared name alone is
+	 * not a duplicate. Only the same BSSID under the same interface name
+	 * is refused for a full configuration. The same-radio case is refused
+	 * at link add time by hostapd_check_dup_link().
 	 */
 	for (i = 0; i < conf->num_bss; i++) {
-		if (conf->bss[i] != bss && (conf->ieee80211be && !bss->disable_11be)) {
-			if (os_strncmp(conf->bss[i]->iface, bss->iface,
-				       IFNAMSIZ) == 0) {
-				wpa_printf(MSG_ERROR, "Duplicate MLD %s on link"
-					   " BSSID " MACSTR,
-					   bss->iface, MAC2STR(bss->bssid));
-				return -1;
-			}
+		if (full_config && conf->bss[i] != bss &&
+		    (conf->ieee80211be && !bss->disable_11be) &&
+		    !is_zero_ether_addr(bss->bssid) &&
+		    os_memcmp(conf->bss[i]->bssid, bss->bssid, ETH_ALEN) == 0 &&
+		    os_strncmp(conf->bss[i]->iface, bss->iface, IFNAMSIZ) == 0) {
+			wpa_printf(MSG_ERROR, "Duplicate MLD %s link BSSID "
+				   MACSTR, bss->iface, MAC2STR(bss->bssid));
+			return -1;
 		}
 	}
 

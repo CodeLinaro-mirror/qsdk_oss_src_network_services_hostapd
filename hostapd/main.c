@@ -1184,7 +1184,7 @@ int main(int argc, char *argv[])
 		}
 		*fname++ = '\0';
 		iface = hostapd_interface_init_bss(&interfaces, bss_config[i],
-						   fname, debug);
+						   fname, debug, NULL);
 		if (iface == NULL)
 			goto out;
 		for (j = 0; j < interfaces.count; j++) {
