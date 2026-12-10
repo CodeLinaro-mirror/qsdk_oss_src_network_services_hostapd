@@ -18681,8 +18681,15 @@ static size_t hostapd_eid_mbssid_elem_len(struct hostapd_data *hapd,
 			}
 		}
 
-		if (len + nontx_profile_len > 255)
+		if (len + nontx_profile_len > 255) {
+			if (num_bss == 2) {
+				wpa_printf(MSG_ERROR,
+					   "Non-Tx BSS %s profile exceeds 255 bytes; enable MBSSID split-profile",
+					   bss->conf->iface);
+				return 0;
+			}
 			break;
+		}
 
 		len += nontx_profile_len;
 	}
