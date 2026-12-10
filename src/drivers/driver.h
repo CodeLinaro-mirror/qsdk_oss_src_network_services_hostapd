@@ -3731,6 +3731,8 @@ struct hostap_sta_driver_data {
 	s8 mgmt_signal;
 	s8 max_rssi;
 	s8 min_rssi;
+	u8 mgmt_snr;
+	u8 data_snr;
 	u8 ps_state;
 };
 

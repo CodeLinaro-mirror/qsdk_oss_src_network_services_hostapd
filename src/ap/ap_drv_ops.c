@@ -1398,6 +1398,18 @@ static int hapd_drv_send_action(struct hostapd_data *hapd, unsigned int freq,
 		sta = ap_get_sta(hapd, dst);
 		if (!sta || !(sta->flags & WLAN_STA_ASSOC))
 			bssid = wildcard_bssid;
+#ifdef CONFIG_IEEE80211BE
+		/*
+		 * MLD AP: a Public Action frame to a STA that is not an
+		 * associated MLD (e.g. DPP relay frames to an enrollee) must go
+		 * out on this BSS's own link. With link_id = -1 the driver
+		 * treats a frame whose SA equals the MLD address as link
+		 * agnostic and uses the default link, i.e. possibly another
+		 * band than the one the peer was heard (and listens) on.
+		 */
+		if (hapd->conf->mld_ap && !ap_sta_is_mld(hapd, sta))
+			link_id = hapd->mld_link_id;
+#endif /* CONFIG_IEEE80211BE */
 	} else if (!addr3_ap && is_broadcast_ether_addr(dst) &&
 		   len > 0 && data[0] == WLAN_ACTION_PUBLIC
 #ifdef CONFIG_IEEE80211BN
@@ -1411,6 +1423,11 @@ static int hapd_drv_send_action(struct hostapd_data *hapd, unsigned int freq,
 		 * so have to use the wildcard BSSID value.
 		 */
 		bssid = wildcard_bssid;
+#ifdef CONFIG_IEEE80211BE
+		/* MLD AP: send on this BSS's own link (see above). */
+		if (hapd->conf->mld_ap)
+			link_id = hapd->mld_link_id;
+#endif /* CONFIG_IEEE80211BE */
 #ifdef CONFIG_IEEE80211BE
 	} else if (hapd->conf->mld_ap) {
 		sta = ap_get_sta(hapd, dst);
@@ -1529,21 +1546,24 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
 #endif
 	struct hostapd_channel_info info;
 
-	/* Use the first started, non-disabled BSS as the CAC initiator.
+	/* Use the first started, non-disabled BSS with an initialized driver
+	 * context as the CAC initiator.
 	 * If no BSS is started yet (e.g. enable_bss on a DFS channel before
 	 * setup completes), fall back to the first BSS pending re-enable
 	 * (reenable != REENABLE_REUSE_LINK) so we use the BSS being enabled
 	 * rather than a user-disabled bss[0] whose vdev the firmware would
 	 * bring up as AP after CAC completes. */
 	for (b = 0; b < iface->num_bss; b++) {
-		if (iface->bss[b]->started && !iface->bss[b]->disabled) {
+		if (iface->bss[b]->started && !iface->bss[b]->disabled &&
+		    iface->bss[b]->drv_priv) {
 			hapd = iface->bss[b];
 			break;
 		}
 	}
 	if (!hapd) {
 		for (b = 0; b < iface->num_bss; b++) {
-			if (iface->bss[b]->reenable != REENABLE_REUSE_LINK) {
+			if (iface->bss[b]->reenable != REENABLE_REUSE_LINK &&
+			    iface->bss[b]->drv_priv) {
 				hapd = iface->bss[b];
 				break;
 			}
@@ -1551,6 +1571,20 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
 	}
 	if (!hapd)
 		hapd = iface->bss[0];
+
+	if (!hapd->driver || !hapd->driver->start_dfs_cac || !cmode)
+		return 0;
+	if (!hapd->drv_priv) {
+		wpa_printf(MSG_ERROR,
+			   "Cannot start DFS CAC without a driver context");
+		return -1;
+	}
+
+	if (!iface->conf->ieee80211h) {
+		wpa_printf(MSG_ERROR, "Can't start DFS CAC, DFS functionality "
+			   "is not enabled");
+		return -1;
+	}
 
 	info = (struct hostapd_channel_info) {
 		.mode = mode,
@@ -1655,6 +1689,14 @@ int hostapd_start_dfs_cac(struct hostapd_iface *iface,
 		wpa_printf(MSG_INFO, "Dep Rptr: skip_cac = %d cac_type = %d"
 			   " conf_extn.skip_cac = %d mcst = %u", data.skip_cac,
 			   iface->cac_type, iface->conf->conf_extn.skip_cac, iface->mcst);
+	}
+
+	if (iface->iface_extn.ignorecac &&
+	    iface->cac_type == HAPD_CAC_COMPLETE_AFTER_CSA) {
+		data.skip_cac = 1;
+		wpa_printf(MSG_INFO,
+			   "DFS: IGNORECAC is set - skipping CAC after CSA on freq=%d",
+			   freq);
 	}
 #endif
 

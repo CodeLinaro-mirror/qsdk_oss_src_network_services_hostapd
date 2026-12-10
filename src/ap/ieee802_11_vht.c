@@ -69,6 +69,70 @@ mode_for_vht_capab(struct hostapd_data *hapd, struct hostapd_hw_modes *mode)
 }
 
 
+/**
+ * vht_clamp_beamforming_capab - Clamp VHT beamforming capabilities to match active chains
+ * @vht_capab: Pointer to VHT capability flags (modified in place)
+ * @mode: Hardware mode containing VHT capability and MCS set
+ *
+ * This function clamps VHT beamforming-related capabilities based on the
+ * number of active TX and RX chains. It handles dynamic chainmask changes,
+ * startup with reduced chains, and preserves per-BSS configuration without
+ * mutating config state.
+ *
+ * Sounding dimension tracks TX chains: extracted from mode->vht_capab which
+ * the kernel already clamped in ath12k_set_vht_txbf_cap() based on TX chains.
+ * Beamformee STS tracks RX chains: derived from VHT RX MCS map.
+ */
+static void vht_clamp_beamforming_capab(u32 *vht_capab,
+					const struct hostapd_hw_modes *mode)
+{
+	u16 rx_mcs_map;
+	u32 hw_snd_dim, hw_sts, cfg_snd_dim, cfg_sts;
+	u32 max_nss = 0;
+	unsigned int i;
+
+	/* Skip if VHT MCS set indicates no supported streams */
+	if (mode->vht_mcs_set[0] == 0xff && mode->vht_mcs_set[1] == 0xff)
+		return;
+
+	rx_mcs_map = mode->vht_mcs_set[0] | (mode->vht_mcs_set[1] << 8);
+
+	/* Parse VHT RX MCS map to find max NSS (for beamformee STS).
+	 * MCS map encoding: 2 bits per stream, value 3 = unsupported.
+	 */
+	for (i = 1; i <= VHT_MCS_MAX_NSS_STREAMS; i++) {
+		unsigned int stream_map = (rx_mcs_map >> ((i - 1) * 2)) & 0x3;
+		if (stream_map != VHT_MCS_NOT_SUPPORTED)
+			max_nss = i;
+	}
+
+	/* Extract hardware-clamped sounding dimension from mode->vht_capab.
+	 * The kernel already applied min(sound_dim, num_tx_chains - 1).
+	 */
+	hw_snd_dim = (mode->vht_capab & VHT_CAP_SOUNDING_DIMENSION_MAX) >>
+		     VHT_CAP_SOUNDING_DIMENSION_MAX_SHIFT;
+
+	/* Beamformee STS max is max_nss - 1 (0-based encoding) */
+	hw_sts = (max_nss > 0) ? (max_nss - 1) : 0;
+
+	/* Extract configured values from vht_capab (after BSS overrides) */
+	cfg_snd_dim = (*vht_capab & VHT_CAP_SOUNDING_DIMENSION_MAX) >>
+		      VHT_CAP_SOUNDING_DIMENSION_MAX_SHIFT;
+	cfg_sts = (*vht_capab & VHT_CAP_BEAMFORMEE_STS_MAX) >>
+		  VHT_CAP_BEAMFORMEE_STS_MAX_SHIFT;
+
+	/* Apply min(configured, hardware) to preserve user settings */
+	if (cfg_snd_dim > hw_snd_dim) {
+		*vht_capab &= ~VHT_CAP_SOUNDING_DIMENSION_MAX;
+		*vht_capab |= hw_snd_dim << VHT_CAP_SOUNDING_DIMENSION_MAX_SHIFT;
+	}
+	if (cfg_sts > hw_sts) {
+		*vht_capab &= ~VHT_CAP_BEAMFORMEE_STS_MAX;
+		*vht_capab |= hw_sts << VHT_CAP_BEAMFORMEE_STS_MAX_SHIFT;
+	}
+}
+
+
 u8 * hostapd_eid_vht_capabilities(struct hostapd_data *hapd, u8 *eid, u32 nsts)
 {
 	struct ieee80211_vht_capabilities *cap;
@@ -127,6 +191,9 @@ u8 * hostapd_eid_vht_capabilities(struct hostapd_data *hapd, u8 *eid, u32 nsts)
 			vht_capab |= (bss_capab & VHT_CAP_BEAMFORMEE_STS_MAX);
 		}
 	}
+
+	/* Clamp VHT beamforming capabilities to match active chains */
+	vht_clamp_beamforming_capab(&vht_capab, mode);
 
 	cap->vht_capabilities_info = host_to_le32(vht_capab);
 

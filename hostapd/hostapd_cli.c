@@ -969,6 +969,17 @@ static int hostapd_cli_cmd_set_qos_map_set(struct wpa_ctrl *ctrl,
 }
 
 
+static int hostapd_cli_cmd_clear_qos_map_set(struct wpa_ctrl *ctrl,
+					   int argc, char *argv[])
+{
+	if (argc != 0) {
+		printf("clear_qos_map_set takes no arguments\n");
+		return -1;
+	}
+	return wpa_ctrl_command(ctrl, "CLEAR_QOS_MAP_SET");
+}
+
+
 #ifdef CONFIG_INTERWORKING
 static int hostapd_cli_cmd_set_bss_priority(struct wpa_ctrl *ctrl,
 					    int argc, char *argv[])
@@ -4131,7 +4142,7 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
 	{ "ess_disassoc", hostapd_cli_cmd_ess_disassoc, NULL,
 	  "= send ESS Dissassociation Imminent notification" },
 	{ "bss_tm_req", hostapd_cli_cmd_bss_tm_req, NULL,
-	  "= send BSS Transition Management Request (optional disassoc_sta=0|1)" },
+	  "<addr> [params..] = send BSS Transition Management Request (optional disassoc_sta=0|1)" },
 	{ "get_config", hostapd_cli_cmd_get_config, NULL,
 	  "= show current configuration" },
 	{ "dump_tk", hostapd_cli_cmd_dump_tk, NULL,
@@ -4164,6 +4175,8 @@ static const struct hostapd_cli_cmd hostapd_cli_commands[] = {
 	  "= show channels with puncture source USER/RADAR" },
 	{ "set_qos_map_set", hostapd_cli_cmd_set_qos_map_set, NULL,
 	  "<arg,arg,...> = set QoS Map set element" },
+	{ "clear_qos_map_set", hostapd_cli_cmd_clear_qos_map_set, NULL,
+	  "= clear QoS Map set element" },
 	{ "send_qos_map_conf", hostapd_cli_cmd_send_qos_map_conf,
 	  hostapd_complete_stations,
 	  "<addr> = send QoS Map Configure frame" },

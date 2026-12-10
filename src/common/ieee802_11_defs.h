@@ -1649,6 +1649,7 @@ struct ieee80211_ampe_ie {
 							   BIT(17) | BIT(18))
 #define VHT_CAP_SOUNDING_DIMENSION_MAX_SHIFT        16
 #define VHT_CAP_SOUNDING_DIMENSION_OFFSET           16
+#define VHT_MCS_MAX_NSS_STREAMS                     8
 #define VHT_CAP_MU_BEAMFORMER_CAPABLE               ((u32) BIT(19))
 #define VHT_CAP_MU_BEAMFORMEE_CAPABLE               ((u32) BIT(20))
 #define VHT_CAP_VHT_TXOP_PS                         ((u32) BIT(21))
@@ -2264,6 +2265,7 @@ enum wnm_action {
 #define WNM_BSS_TM_REQ_BSS_TERMINATION_INCLUDED BIT(3)
 #define WNM_BSS_TM_REQ_ESS_DISASSOC_IMMINENT BIT(4)
 #define WNM_BSS_TM_REQ_LINK_REMOVAL_IMMINENT BIT(5)
+#define WNM_BSS_TM_REQ_SMD_BSS_TRANSITION BIT(6)
 
 /* IEEE Std 802.11-2020, Table 9-428 (BTM status code definitions) */
 enum bss_trans_mgmt_status_code {
@@ -2304,6 +2306,7 @@ enum bss_trans_mgmt_reason {
 	WNM_TRANSITION_REASON_PREF_TRANSITION_CANDIDATE_LIST = 19,
 	WNM_TRANSITION_REASON_LEAVING_ESS = 20,
 	WNM_TRANSITION_REASON_ST_NEIGHBORHOOD_DISCOVERY = 22,
+	WNM_TRANSITION_REASON_ST_CANDIDATE_AP_RECOMMENDATION = 23,
 };
 
 /*

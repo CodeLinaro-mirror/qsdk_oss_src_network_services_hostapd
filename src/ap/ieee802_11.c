@@ -3339,7 +3339,7 @@ static u16 prepare_802_1x_dh_param(struct hostapd_data *hapd,
 		return WLAN_STATUS_SUCCESS;
 
 	/* Derive own public key */
-	pub = crypto_ecdh_get_pubkey(sta->eap_auth_data.ecdh, 1);
+	pub = crypto_ecdh_get_pubkey(sta->eap_auth_data.ecdh, 0);
 	if (!pub)
 		return WLAN_STATUS_UNSPECIFIED_FAILURE;
 
@@ -9373,11 +9373,6 @@ omit_rsnxe:
 
 	if (sta)
 		p = hostapd_eid_wfa_capab(hapd, sta, p);
-#ifdef CONFIG_QCN_EXTN
-	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
-						     IEEE80211_MODE_AP,
-						     sta);
-#endif /* CONFIG_QCN_EXTN */
 
 #ifdef CONFIG_IEEE80211BN
 	p = hostapd_eid_smd_ie_response(hapd, sta, p);
@@ -9393,6 +9388,10 @@ omit_rsnxe:
 
 	p = hostapd_eid_wmm(hapd, p, false);
 	p = hostapd_eid_mbo(hapd, p, buf + buflen - p);
+#ifdef CONFIG_QCN_EXTN
+	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
+						     IEEE80211_MODE_AP, sta);
+#endif /* CONFIG_QCN_EXTN */
 
 	if (!apply_inheritance || link->status != WLAN_STATUS_SUCCESS ||
 	    !assoc_sta || !assoc_hapd || hapd == assoc_hapd)
@@ -10709,12 +10708,6 @@ rsnxe_done:
 	}
 #endif /* CONFIG_IEEE80211BN */
 
-#ifdef CONFIG_QCN_EXTN
-		p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
-							  IEEE80211_MODE_AP,
-							  sta);
-#endif /* CONFIG_QCN_EXTN */
-
 #ifdef CONFIG_ENC_ASSOC
 	if (sta &&
 	    (sta->auth_alg == WLAN_AUTH_EPPKE ||
@@ -10820,12 +10813,6 @@ rsnxe_done:
 #endif /* CONFIG_ENC_ASSOC */
 
 #ifdef CONFIG_QCN_EXTN
-	/* WDS vendor IE in association response */
-	if (sta && sta->sta_extn.wds_ie_peer)
-		p = hostapd_eid_wds_ie_extn(hapd, p, end - p);
-#endif /* CONFIG_QCN_EXTN */
-
-#ifdef CONFIG_QCN_EXTN
 	hostapd_update_assoc_resp_with_hop_count_extn(hapd);
 #endif
 
@@ -10898,6 +10885,12 @@ rsnxe_done:
 	if (sta && (sta->flags & WLAN_STA_MULTI_AP))
 		p = hostapd_eid_multi_ap(hapd, p, end - p);
 
+#ifdef CONFIG_QCN_EXTN
+	/* WDS vendor IE in association response */
+	if (sta && sta->sta_extn.wds_ie_peer)
+		p = hostapd_eid_wds_ie_extn(hapd, p, end - p);
+#endif /* CONFIG_QCN_EXTN */
+
 #ifdef CONFIG_P2P
 	if (sta && sta->p2p_ie && hapd->p2p_group) {
 		struct wpabuf *p2p_resp_ie;
@@ -10951,6 +10944,11 @@ rsnxe_done:
 	p = hostapd_eid_mbo(hapd, p, end - p);
 
 	p = hostapd_eid_wfa_capab(hapd, sta, p);
+
+#ifdef CONFIG_QCN_EXTN
+	p = hostapd_eid_qcn_vendor_ie_assocresp_extn(hapd, p,
+						     IEEE80211_MODE_AP, sta);
+#endif /* CONFIG_QCN_EXTN */
 
 	send_len += (p - vendor_start);
 
@@ -12382,54 +12380,78 @@ static void hostapd_disassoc_sta(struct hostapd_data *hapd,
 }
 
 
+struct sta_info *
+hostapd_handle_partner_links(struct hostapd_data *hapd,
+			     struct sta_info *sta,
+			     struct hostapd_data **assoc_hapd,
+			     void (*cb)(struct hostapd_data *hapd,
+					struct sta_info *sta, void *ctx),
+			     void *ctx)
+{
+#ifdef CONFIG_IEEE80211BE
+	struct hostapd_data *tmp_hapd, *origin_hapd;
+	struct sta_info *assoc_sta, *tmp_sta;
+
+	assoc_sta = hostapd_ml_get_assoc_sta(hapd, sta, assoc_hapd);
+	if (!assoc_sta)
+		return NULL;
+
+	origin_hapd = *assoc_hapd;
+	for_each_mld_link(tmp_hapd, origin_hapd) {
+		if (tmp_hapd == *assoc_hapd)
+			continue;
+
+		if (!assoc_sta->mld_info.links[tmp_hapd->mld_link_id].valid)
+			continue;
+
+		tmp_sta = ap_get_sta(tmp_hapd, assoc_sta->addr);
+		if (tmp_sta && cb)
+			 cb(tmp_hapd, tmp_sta, ctx);
+	}
+
+	return assoc_sta;
+#else /* CONFIG_IEEE80211BE */
+	return NULL;
+#endif /* CONFIG_IEEE80211BE */
+}
+
+
+#ifdef CONFIG_IEEE80211BE
+static void ap_disconnect_partner_sta(struct hostapd_data *hapd,
+				      struct sta_info *sta, void *ctx)
+{
+	struct mld_disconnect_ctx *mld_ctx = ctx;
+
+	if (mld_ctx->disassoc)
+		hostapd_disassoc_sta(hapd, sta, mld_ctx->mgmt);
+	else
+		hostapd_deauth_sta(hapd, sta, mld_ctx->mgmt);
+}
+#endif /* CONFIG_IEEE80211BE */
+
+
 static bool hostapd_ml_handle_disconnect(struct hostapd_data *hapd,
 					 struct sta_info *sta,
 					 const struct ieee80211_mgmt *mgmt,
 					 bool disassoc)
 {
 #ifdef CONFIG_IEEE80211BE
-	struct hostapd_data *assoc_hapd, *tmp_hapd;
+	struct hostapd_data *assoc_hapd;
 	struct sta_info *assoc_sta;
-	struct sta_info *tmp_sta;
+	struct mld_disconnect_ctx ctx = { .mgmt = mgmt, .disassoc = disassoc };
 
 	if (!hostapd_is_multiple_link_mld(hapd))
 		return false;
 
-	/*
-	 * Get the station on which the association was performed, as it holds
-	 * the information about all the other links.
-	 */
-	assoc_sta = hostapd_ml_get_assoc_sta(hapd, sta, &assoc_hapd);
+	assoc_sta = hostapd_handle_partner_links(hapd, sta, &assoc_hapd,
+						 ap_disconnect_partner_sta, &ctx);
 	if (!assoc_sta)
 		return false;
 
-	for_each_mld_link(tmp_hapd, assoc_hapd) {
-		if (tmp_hapd == assoc_hapd)
-			continue;
-
-		if (!assoc_sta->mld_info.links[tmp_hapd->mld_link_id].valid)
-			continue;
-
-		for (tmp_sta = tmp_hapd->sta_list; tmp_sta;
-		     tmp_sta = tmp_sta->next) {
-			if (tmp_sta->mld_assoc_link_id !=
-			    assoc_sta->mld_assoc_link_id ||
-			    tmp_sta->aid != assoc_sta->aid)
-				continue;
-
-			if (!disassoc)
-				hostapd_deauth_sta(tmp_hapd, tmp_sta, mgmt);
-			else
-				hostapd_disassoc_sta(tmp_hapd, tmp_sta, mgmt);
-			break;
-		}
-	}
-
-	/* Remove the station on which the association was performed. */
-	if (!disassoc)
-		hostapd_deauth_sta(assoc_hapd, assoc_sta, mgmt);
-	else
+	if (disassoc)
 		hostapd_disassoc_sta(assoc_hapd, assoc_sta, mgmt);
+	else
+		hostapd_deauth_sta(assoc_hapd, assoc_sta, mgmt);
 
 	return true;
 #else /* CONFIG_IEEE80211BE */
@@ -15825,7 +15847,7 @@ get_min_psd_values(struct afc_sp_reg_info *afc_rsp_info, u16 freq, u16 cfreq,
 	s16 offset;
 	u16 modoffset;
 	u16 hbw = bw >> 1;
-	enum puncture_type punc_type;
+	enum puncture_type punc_type = PUNCTURE_TYPE_INVALID;
 	struct punct_mask pu_mask_l = {0}, pu_mask_r = {0},
 			  pu_mask_l_edge = {0}, pu_mask_r_edge = {0};
 	struct afc_freq_obj *afc_freq_info;
@@ -15854,10 +15876,11 @@ get_min_psd_values(struct afc_sp_reg_info *afc_rsp_info, u16 freq, u16 cfreq,
 		return;
 	}
 
-	punc_type = get_puncture_type_and_masks(bw, punc_bitmap,
-						&pu_mask_l_edge,
-						&pu_mask_l, &pu_mask_r,
-						&pu_mask_r_edge);
+	if (punc_bitmap)
+		punc_type = get_puncture_type_and_masks(bw, punc_bitmap,
+						      &pu_mask_l_edge,
+						      &pu_mask_l, &pu_mask_r,
+						      &pu_mask_r_edge);
 
 	for (i = adj_freq_start; i <= adj_freq_end; i++) {
 		offset = i - cfreq;

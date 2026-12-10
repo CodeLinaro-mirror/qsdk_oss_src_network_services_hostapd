@@ -47,10 +47,10 @@
 #include "../../qcn_extns/cmn.h"
 #endif /* CONFIG_QCN_EXTN */
 #include "ap/hostapd_log.h"
-#ifdef CONFIG_AP
+#if defined(CONFIG_AP) || defined(HOSTAPD)
 #include "ap/hostapd.h"
 #include "ap/beacon.h"
-#endif /* CONFIG_AP */
+#endif /* defined(CONFIG_AP) || defined(HOSTAPD) */
 #if defined(CONFIG_UDBG_ENH) && defined(HOSTAPD)
 #include "../qcn_extns/udbg_enh.h"
 #endif /* CONFIG_UDBG_ENH */
@@ -6486,8 +6486,7 @@ int nl80211_put_freq_params(struct wpa_driver_nl80211_data *drv,
 	return 0;
 }
 
-
-#ifdef CONFIG_AP
+#if defined(CONFIG_AP) || defined(HOSTAPD)
 static int
 nl80211_update_chain_mask_beacons_for_hapd(struct hostapd_data *hapd)
 {
@@ -6555,12 +6554,12 @@ nl80211_update_chain_mask_beacons_for_hapd(struct hostapd_data *hapd)
 			   "nl80211: Failed to update beacons after chain mask change");
 	return ret;
 }
-#endif /* CONFIG_AP */
+#endif /* defined(CONFIG_AP) || defined(HOSTAPD) */
 
 int nl80211_update_beacons_on_chain_mask_change(struct i802_bss *bss, int hw_idx,
 						int ifindex)
 {
-#ifdef CONFIG_AP
+#if defined(CONFIG_AP) || defined(HOSTAPD)
 	struct hostapd_data *hapd;
 	struct i802_bss *target_bss;
 #ifdef CONFIG_IEEE80211BE
@@ -6645,7 +6644,7 @@ int nl80211_update_beacons_on_chain_mask_change(struct i802_bss *bss, int hw_idx
 	(void) hw_idx;
 	(void) ifindex;
 	return -1;
-#endif /* CONFIG_AP */
+#endif /* defined(CONFIG_AP) || defined(HOSTAPD) */
 }
 
 
@@ -11300,6 +11299,16 @@ static int get_sta_info_handler(struct nl_msg *msg, void *arg)
 		data->min_rssi = (s8) nla_get_s8(
 				vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MIN_RSSI]);
 
+	if (vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MGMT_SNR]) {
+		data->mgmt_snr = nla_get_u8(
+			vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_MGMT_SNR]);
+	}
+
+	if (vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_DATA_SNR]) {
+		data->data_snr = nla_get_u8(
+			vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_DATA_SNR]);
+	}
+
 	if (vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_PS_STATE])
 		data->ps_state = nla_get_u8(vdata[QCA_WLAN_VENDOR_ATTR_GET_STA_INFO_PS_STATE]);
 
@@ -14224,10 +14233,18 @@ static int nl80211_start_radar_detection(void *priv,
 					 int radio_idx)
 {
 	struct i802_bss *bss = priv;
-	struct wpa_driver_nl80211_data *drv = bss->drv;
+	struct wpa_driver_nl80211_data *drv;
 	struct nl_msg *msg;
 	int ret;
 	u16 valid_links;
+
+	if (!bss || !bss->drv) {
+		wpa_printf(MSG_ERROR,
+			   "nl80211: Cannot start radar detection without a driver context");
+		return -1;
+	}
+
+	drv = bss->drv;
 
 #ifdef CONFIG_QCN_EXTN
 	wpa_printf(MSG_DEBUG, "nl80211: Start radar detection (CAC) %d MHz (ht_enabled=%d, vht_enabled=%d, he_enabled=%d, bandwidth=%d MHz, cf1=%d MHz, cf2=%d MHz skip_cac=%d mcst=%u)",
@@ -16221,7 +16238,8 @@ static int nl80211_set_qos_map(void *priv, const u8 *qos_map_set,
 		    qos_map_set, qos_map_set_len);
 
 	if (!(msg = nl80211_cmd_msg(bss, 0, NL80211_CMD_SET_QOS_MAP)) ||
-	    nla_put(msg, NL80211_ATTR_QOS_MAP, qos_map_set_len, qos_map_set)) {
+	    (qos_map_set_len &&
+	     nla_put(msg, NL80211_ATTR_QOS_MAP, qos_map_set_len, qos_map_set))) {
 		nlmsg_free(msg);
 		return -ENOBUFS;
 	}

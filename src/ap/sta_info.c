@@ -79,10 +79,8 @@ struct hostapd_ft_over_ds_ml_sta_entry *ap_get_ft_ds_ml_sta(struct hostapd_data 
 	struct hostapd_ft_over_ds_ml_sta_entry *item;
 
 #ifdef CONFIG_QCN_EXTN
-	if (hostapd_is_repurpose_disabled_11be_extn(hapd->conf)) {
-		wpa_printf(MSG_ERROR, "Repurposed BSS can't have ml_sta\n");
+	if (hostapd_is_repurpose_disabled_11be_extn(hapd->conf))
 		return NULL;
-	}
 #endif /* CONFIG_QCN_EXTN */
 
 	if (!sta)
@@ -1008,7 +1006,37 @@ int hostapd_free_partner_link_stas(struct hostapd_data *hapd,
 
 	return 0;
 }
+
+
+void ap_free_partner_sta(struct hostapd_data *hapd,
+			 struct sta_info *sta, void *ctx)
+{
+	ap_free_sta(hapd, sta);
+}
 #endif /* CONFIG_IEEE80211BE */
+
+static void ap_free_assoc_sta(struct hostapd_data *hapd,
+				struct sta_info *sta)
+{
+#ifdef CONFIG_IEEE80211BE
+	if (ap_sta_is_mld(hapd, sta)) {
+		struct hostapd_data *assoc_hapd;
+		struct sta_info *assoc_sta;
+
+		assoc_sta = hostapd_handle_partner_links(hapd, sta, &assoc_hapd,
+							 ap_free_partner_sta, NULL);
+		if (!assoc_sta) {
+			wpa_printf(MSG_DEBUG,
+				   "Assoc link not found for STA " MACSTR,
+				   MAC2STR(sta->addr));
+			return;
+		}
+		ap_free_sta(assoc_hapd, assoc_sta);
+		return;
+	}
+#endif /* CONFIG_IEEE80211BE */
+	ap_free_sta(hapd, sta);
+}
 
 
 /**
@@ -1055,7 +1083,7 @@ void ap_handle_timer(void *eloop_ctx, void *timeout_ctx)
 			       HOSTAPD_LEVEL_INFO, "deauthenticated due to "
 			       "local deauth request");
 		hostapd_ubus_notify(hapd, "local-deauth", sta->addr);
-		ap_free_sta(hapd, sta);
+		ap_free_assoc_sta(hapd, sta);
 		return;
 	}
 
@@ -1234,7 +1262,7 @@ skip_poll:
 			hapd, sta,
 			WLAN_REASON_PREV_AUTH_NOT_VALID);
 		hostapd_ubus_notify(hapd, "inactive-deauth", sta->addr);
-		ap_free_sta(hapd, sta);
+		ap_free_assoc_sta(hapd, sta);
 		break;
 	}
 }
@@ -1487,6 +1515,7 @@ struct sta_info * ap_sta_add(struct hostapd_data *hapd, const u8 *addr)
 		wpa_printf(MSG_ERROR, "malloc failed");
 		return NULL;
 	}
+	sta->cur_chan_width = CHAN_WIDTH_UNKNOWN;
 	sta->acct_interim_interval = hapd->conf->acct_interim_interval;
 	if (accounting_sta_get_id(hapd, sta) < 0) {
 		os_free(sta);

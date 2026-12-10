@@ -234,6 +234,9 @@ struct smd_info {
 	u8 smd_timeout; /* Preparation Timeout, units of 64 TUs */
 	struct smd_caps caps; /* SMD capabilities */
 	struct smd_roam_ap_info *ap_list;  /* List of potential target APs */
+	/* ST Exec Response sent; roam is posted on its TX status */
+	bool exec_roam_pending;
+	u8 exec_roam_dialog_token;
 	int uhr_target_prep_timer; /* Target AP prep timer */
 	u8 *tgt_prep_timer_ctx; /* heap-allocated sta_addr copy passed to eloop */
 	struct hostapd_data *tgt_prep_timer_hapd;
@@ -420,6 +423,8 @@ struct sta_info {
 	struct ieee80211_vht_capabilities *vht_capabilities;
 	struct ieee80211_vht_operation *vht_operation;
 	u8 vht_opmode;
+	/* Current operating channel width from OMN/OMI; CHAN_WIDTH_UNKNOWN if not yet reported */
+	enum chan_width cur_chan_width;
 	struct ieee80211_he_capabilities *he_capab;
 	size_t he_capab_len;
 	struct ieee80211_he_6ghz_band_cap *he_6ghz_capab;
@@ -836,6 +841,8 @@ static inline bool ap_sta_support_enc_assoc(struct hostapd_data *hapd,
 void set_valid_for_each_partner_link_sta(struct hostapd_data *hapd,
 					struct sta_info *psta,
 					int valid);
+void ap_free_partner_sta(struct hostapd_data *hapd,
+			 struct sta_info *sta, void *ctx);
 #endif /* CONFIG_IEEE80211BE */
 
 int hostapd_free_partner_link_stas(struct hostapd_data *hapd,

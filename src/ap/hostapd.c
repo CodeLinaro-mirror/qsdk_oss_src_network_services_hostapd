@@ -1406,6 +1406,23 @@ void hostapd_free_hapd_data(struct hostapd_data *hapd)
 	authsrv_deinit(hapd);
 
 remove_if:
+#ifdef CONFIG_IEEE80211BE
+	/* If the interface was not added as well as it is not the first BSS,
+	 * at least the link should be removed here since deinit will take care
+	 * of only the first BSS. */
+	if (hapd->reenable != REENABLE_REUSE_LINK && hapd->conf &&
+	    hapd->conf->mld_ap &&
+	    !hapd->interface_added && hapd->iface->bss[0] != hapd &&
+	    hapd->drv_priv != hapd->iface->bss[0]->drv_priv) {
+		if (hostapd_if_link_remove(hapd, WPA_IF_AP_BSS,
+					   hapd->conf->iface,
+					   hapd->mld_link_id))
+			wpa_printf(MSG_WARNING,
+				   "Failed to remove link BSS interface %s",
+				   hapd->conf->iface);
+	}
+#endif /* CONFIG_IEEE80211BE */
+
 	/* For single drv, first bss would have interface_added flag set.
 	 * Don't remove interface now. Driver deinit part will take care
 	 */
@@ -1428,23 +1445,6 @@ remove_if:
 			hapd->drv_priv = NULL;
 		}
 	}
-
-#ifdef CONFIG_IEEE80211BE
-	/* If the interface was not added as well as it is not the first BSS,
-	 * at least the link should be removed here since deinit will take care
-	 * of only the first BSS. */
-	if (hapd->reenable != REENABLE_REUSE_LINK && hapd->conf &&
-	    hapd->conf->mld_ap &&
-	    !hapd->interface_added && hapd->iface->bss[0] != hapd &&
-	    hapd->drv_priv != hapd->iface->bss[0]->drv_priv) {
-		if (hostapd_if_link_remove(hapd, WPA_IF_AP_BSS,
-					   hapd->conf->iface,
-					   hapd->mld_link_id))
-			wpa_printf(MSG_WARNING,
-				   "Failed to remove link BSS interface %s",
-				   hapd->conf->iface);
-	}
-#endif /* CONFIG_IEEE80211BE */
 
 	if (skip_unstarted_bss_cleanup)
 		return;
@@ -5645,10 +5645,6 @@ static int hostapd_setup_interface_complete_sync(struct hostapd_iface *iface,
 	u8 *prev_addr;
 	int delay_apply_cfg = 0;
 	int res_dfs_offload = 0;
-#ifdef CONFIG_QCN_EXTN
-	bool skip_cac_start = false;
-#endif
-
 	if (err)
 		goto fail;
 
@@ -5747,15 +5743,6 @@ static int hostapd_setup_interface_complete_sync(struct hostapd_iface *iface,
 		}
 #endif /* NEED_AP_MLME */
 
-#ifdef CONFIG_QCN_EXTN
-		if (hostapd_ignorecac_should_skip_cac_extn(iface)) {
-			skip_cac_start = true;
-			wpa_printf(MSG_DEBUG,
-				   "%s: skip_cac_start set to true",
-				   __func__);
-		}
-#endif /* CONFIG_QCN_EXTN */
-
 		#ifdef CONFIG_IEEE80211BE
 		if (iface->radar_bit_pattern) {
 			hapd->iconf->punct_bitmap |=
@@ -5840,7 +5827,7 @@ static int hostapd_setup_interface_complete_sync(struct hostapd_iface *iface,
 				     hostapd_get_oper_centr_freq_seg1_idx(
 					     hapd->iconf),
 #ifdef CONFIG_QCN_EXTN
-				     skip_cac_start,
+				     false, /* skip_cac_rep */
 #endif
 				     hapd->iconf->bandwidth_device,
 				     hapd->iconf->center_freq_device)) {
@@ -6389,6 +6376,10 @@ void hostapd_interface_deinit(struct hostapd_iface *iface)
 	wpa_printf(MSG_DEBUG, "%s(%p)", __func__, iface);
 	if (iface == NULL)
 		return;
+
+	/* The DFS radar timeout keeps iface as eloop_data. */
+	eloop_cancel_timeout(hostapd_dfs_radar_handling_timeout, iface, NULL);
+
 	hostapd_set_state(iface, HAPD_IFACE_DISABLED);
 
 	hostapd_cleanup_monitor_iface(iface);
@@ -7987,6 +7978,14 @@ int hostapd_enable_bss(struct hostapd_data *hapd)
 		return 0;
 	}
 
+	if (!hapd_iface->current_mode) {
+		wpa_printf(MSG_INFO,
+			   "Cannot enable BSS %s while interface state is %s and hw mode is not available",
+			   hapd->conf->iface,
+			   hostapd_state_text(hapd_iface->state));
+		return -1;
+	}
+
 	if (hapd->started) {
 #ifdef CONFIG_QCN_EXTN
 		if (hostapd_bootup_cac_enabled_extn(hapd_iface) &&
@@ -8438,10 +8437,6 @@ int hostapd_add_iface(struct hapd_interfaces *interfaces, char *buf)
 				os_free(hapd);
 				return -1;
 			}
-
-			if (hapd_iface->state == HAPD_IFACE_ENABLED)
-				wpa_msg(hapd->msg_ctx, MSG_INFO,
-					AP_EVENT_ENABLED);
 		}
 		hostapd_owe_update_trans(hapd_iface);
 		return 0;
@@ -8591,9 +8586,7 @@ static int hostapd_prepare_successor_pre_beacon(struct hostapd_iface *iface)
 
 	if (bss_succ->drv_priv != NULL &&
 	    bss_succ->drv_priv != iface->bss[0]->drv_priv) {
-		if (bss_succ->started)
-			return 1;
-		return 0;
+		return 1;
 	}
 
 	addr = bss_succ->own_addr;
@@ -9991,7 +9984,6 @@ int hostapd_switch_channel(struct hostapd_data *hapd,
 #ifdef CONFIG_IEEE80211BE
 	hostapd_ttlm_restore_default_mapping_for_5g_cac(hapd, settings);
 #endif /* CONFIG_IEEE80211BE */
-	hostapd_ignorecac_switch_channel_extn(hapd, settings);
 #endif /* CONFIG_QCN_EXTN */
 
 	ret = hostapd_drv_switch_channel(hapd, settings);
@@ -13107,15 +13099,31 @@ int hostapd_handle_vendor_elements_update(struct hostapd_data *hapd,
 	if (is_bcn_update_needed) {
 		if (hapd->beacon_set_done && hapd->started &&
 		    ieee802_11_set_beacon(hapd) < 0) {
+			struct hostapd_data *tx_hapd = hostapd_mbssid_get_tx_bss(hapd);
+			int ret;
+
 			wpa_printf(MSG_ERROR, "Failed to update beacons with vendor elements");
 			if (os_strcmp(cmd, "vendor_elements_add") == 0) {
-				if (hostapd_handle_vendor_elements_remove(conf, buf) < 0)
+				ret = hostapd_handle_vendor_elements_remove(conf, buf);
+				if (!ret) {
+					if (tx_hapd && tx_hapd != hapd)
+						conf->available_vendor_elem_size +=
+									wpabuf_len(buf);
+				} else {
 					wpa_printf(MSG_ERROR,
 						   "Rollback: failed to remove vendor elements");
+				}
 			} else if (os_strcmp(cmd, "vendor_elements_remove") == 0) {
-				if (hostapd_handle_vendor_elements_add(hapd, conf, buf, is_bcn_update_needed) < 0)
+				ret = hostapd_handle_vendor_elements_add(hapd, conf, buf,
+									 is_bcn_update_needed);
+				if (!ret) {
+					if (tx_hapd && tx_hapd != hapd)
+						conf->available_vendor_elem_size -=
+							wpabuf_len(buf);
+				} else {
 					wpa_printf(MSG_ERROR,
 						   "Rollback: failed to add vendor elements");
+				}
 			}
 			wpabuf_free(buf);
 			return -1;

@@ -1075,36 +1075,47 @@ static void hostapd_remove_sta(struct hostapd_data *hapd, struct sta_info *sta)
 
 
 #ifdef CONFIG_IEEE80211BE
-void hostapd_notif_disassoc_mld(struct hostapd_data *assoc_hapd,
+void hostapd_notif_disassoc_mld(struct hostapd_data *hapd,
 				struct sta_info *sta, const u8 *addr)
 {
-	unsigned int i;
-	struct hostapd_data *tmp_hapd;
-	struct hapd_interfaces *interfaces = assoc_hapd->iface->interfaces;
+	struct hostapd_data *tmp_hapd, *assoc_hapd;
+	struct sta_info *assoc_sta;
 
-	/* Remove STA entry in non-assoc links */
-	for (i = 0; i < interfaces->count; i++) {
-		struct sta_info *tmp_sta;
+	if (!sta) {
+		for_each_mld_link(tmp_hapd, hapd) {
+			if (tmp_hapd == hapd)
+				continue;
 
-		tmp_hapd = interfaces->iface[i]->bss[0];
-
-		if (!tmp_hapd->conf->mld_ap ||
-		    assoc_hapd == tmp_hapd ||
-		    !hostapd_is_ml_partner(assoc_hapd, tmp_hapd))
-			continue;
-
-#ifdef CONFIG_QCN_EXTN
-		if (hostapd_is_repurpose_disabled_11be_extn(tmp_hapd->conf))
-			continue;
-#endif
-
-		tmp_sta = ap_get_sta(tmp_hapd, addr);
-		if (tmp_sta)
-			ap_free_sta(tmp_hapd, tmp_sta);
+			sta = ap_get_sta(tmp_hapd, addr);
+			if (sta) {
+				hapd = tmp_hapd;
+				break;
+			}
+		}
 	}
 
-	/* Remove STA in assoc link — issues single MLD-level sta_remove() */
-	hostapd_remove_sta(assoc_hapd, sta);
+	if (!sta) {
+		wpa_printf(MSG_DEBUG,
+			   "Disassociation notification for unknown STA "
+			   MACSTR, MAC2STR(addr));
+		return;
+	}
+
+	if (!ap_sta_is_mld(hapd, sta))
+		return hostapd_remove_sta(hapd, sta);
+
+	assoc_sta = hostapd_handle_partner_links(hapd, sta, &assoc_hapd,
+						 ap_free_partner_sta, NULL);
+	if (!assoc_sta) {
+		wpa_printf(MSG_DEBUG,
+			   "Assoc link not found for STA" MACSTR, MAC2STR(addr));
+		return;
+	}
+
+	wpa_printf(MSG_DEBUG, "Remove sta %p in assoc_hapd %p", assoc_sta,
+		   assoc_hapd);
+	/* Remove STA in assoc link */
+	hostapd_remove_sta(assoc_hapd, assoc_sta);
 }
 #endif /* CONFIG_IEEE80211BE */
 
@@ -1130,55 +1141,12 @@ void hostapd_notif_disassoc(struct hostapd_data *hapd, const u8 *addr)
 		       HOSTAPD_LEVEL_INFO, "disassociated");
 
 	sta = ap_get_sta(hapd, addr);
+
 #ifdef CONFIG_IEEE80211BE
-	if (hostapd_is_multiple_link_mld(hapd)) {
-		struct hostapd_data *assoc_hapd;
-		unsigned int i;
-
-		if (!sta) {
-			/* Find non-MLO cases from any of the affiliated AP
-			 * links. */
-			for (i = 0; i < hapd->iface->interfaces->count; ++i) {
-				struct hostapd_iface *h =
-					hapd->iface->interfaces->iface[i];
-				struct hostapd_data *h_hapd = h->bss[0];
-				struct hostapd_bss_config *hconf = h_hapd->conf;
-
-				if (!hconf->mld_ap ||
-				    !hostapd_is_ml_partner(hapd, h_hapd))
-					continue;
-
-#ifdef CONFIG_QCN_EXTN
-				if (hostapd_is_repurpose_disabled_11be_extn(h_hapd->conf))
-					continue;
-#endif /* CONFIG_QCN_EXTN */
-
-				sta = ap_get_sta(h_hapd, addr);
-				if (sta) {
-					if (!sta->mld_info.mld_sta) {
-						hapd = h_hapd;
-						goto legacy;
-					}
-					break;
-				}
-			}
-		} else if (!sta->mld_info.mld_sta) {
-			goto legacy;
-		}
-		if (!sta) {
-			wpa_printf(MSG_DEBUG,
-			   "Disassociation notification for unknown STA "
-			   MACSTR, MAC2STR(addr));
-			return;
-		}
-		sta = hostapd_ml_get_assoc_sta(hapd, sta, &assoc_hapd);
-		if (sta)
-			hostapd_notif_disassoc_mld(assoc_hapd, sta, addr);
-		return;
-	}
-
-legacy:
+	if (hostapd_is_multiple_link_mld(hapd))
+		return hostapd_notif_disassoc_mld(hapd, sta, addr);
 #endif /* CONFIG_IEEE80211BE */
+
 	if (sta == NULL) {
 		wpa_printf(MSG_DEBUG,
 			   "Disassociation notification for unknown STA "
@@ -1359,6 +1327,9 @@ void hostapd_event_sta_opmode_changed(struct hostapd_data *hapd, const u8 *addr,
 			MACSTR " %s", MAC2STR(addr), txt);
 	}
 
+	if (chan_width != CHAN_WIDTH_UNKNOWN)
+		sta->cur_chan_width = chan_width;
+
 	if (rx_nss != 0xff) {
 		wpa_msg(hapd->msg_ctx, MSG_INFO, STA_OPMODE_N_SS_CHANGED
 			MACSTR " %d", MAC2STR(addr), rx_nss);
@@ -1438,12 +1409,6 @@ void hostapd_chan_switch_complete(struct hostapd_data *hapd, u8 power_mode_6ghz,
 		    !hostapd_is_dfs_chan_available(hapd->iface) &&
 		    !hapd->iface->cac_started) {
 			if (hapd->iface->drv_flags2 & WPA_DRIVER_FLAGS2_DFS_CHANNEL_SWITCH) {
-#ifdef CONFIG_QCN_EXTN
-				if (hostapd_ignorecac_chan_switch_complete_extn(
-					    hapd, power_mode_6ghz, width,
-					    width_device, is_dfs))
-					return;
-#endif /* CONFIG_QCN_EXTN */
 				hostapd_cleanup_cs_params(hapd);
 				hapd->disable_cu = 1;
 				hostapd_set_state(hapd->iface, HAPD_IFACE_DFS);
@@ -4219,14 +4184,23 @@ static int hostapd_sm_link_reconfigure(struct hostapd_data *hapd,
 {
 	struct hostapd_data *phapd = (struct hostapd_data *)ctx;
 
-	if (!phapd || !sta || !sta->mld_info.mld_sta)
+	if (!phapd || !sta || !sta->mld_info.mld_sta || !sta->wpa_sm)
 		/* No action needed for legacy station */
 		return 0;
 
 	if (sta->mld_assoc_link_id == hapd->mld_link_id) {
 		eloop_cancel_timeout(wpa_send_eapol_timeout, hapd->wpa_auth, sta->wpa_sm);
-		set_for_each_partner_link_sta(hapd, sta, phapd->wpa_auth,
-					      wpa_auth_reconfig_wpa_auth_sm);
+
+		/* Migrate the wpa_sm's primary authenticator reference to a
+		 * surviving partner link before this link is freed. This
+		 * prevents stale wpa_auth pointers on deauth events. */
+		wpa_printf(MSG_DEBUG,
+			   "MLD: Reconfigure assoc SM for " MACSTR
+			   " from removed link %u to surviving link %u",
+			   MAC2STR(sta->addr), hapd->mld_link_id,
+			   phapd->mld_link_id);
+		wpa_reset_assoc_sm_info(sta->wpa_sm, phapd->wpa_auth,
+					phapd->mld_link_id);
 
 		set_link_id_for_each_partner_link_sta(hapd, sta, phapd->mld_link_id);
 		sta->mld_assoc_link_id = phapd->mld_link_id;

@@ -83,6 +83,10 @@ u8 * hostapd_eid_uhr_capab(struct hostapd_data *hapd, u8 *eid,
 	os_memcpy(cap->mac, uhr_cap->mac, sizeof(cap->mac));
 	os_memcpy(cap->phy, uhr_cap->phy, sizeof(cap->phy));
 
+	if (!hapd->iconf->npca_support ||
+	    !mode->npca_info[opmode].npca_supported)
+		cap->mac[0] &= (u8) ~UHR_MACCAP_NPCA_SUPP;
+
 	/* Driver supports DPS Assist Support but disabled by user. */
 	if ((uhr_cap->mac[0] & UHR_MACCAP_DPS_ASSIST) &&
 	    hapd->conf->dps_assist == FEATURE_DISABLED)
@@ -614,6 +618,9 @@ size_t hostapd_eid_uhr_params_update_len(struct hostapd_data *hapd,
 	const struct hostapd_bss_config *conf = hapd->conf;
 	size_t len;
 
+	if (hapd != hostapd_mbssid_get_tx_bss(hapd))
+		return 0;
+
 	if (!from_user && hapd->uhr_ecu.state == UHR_ECU_IDLE)
 		return 0;
 
@@ -643,6 +650,9 @@ u8 * hostapd_eid_uhr_params_update(struct hostapd_data *hapd, u8 *eid,
 	const struct hostapd_bss_config *conf = hapd->conf;
 	u8 *pos = eid;
 	u8 *length_pos;
+
+	if (hapd != hostapd_mbssid_get_tx_bss(hapd))
+		return eid;
 
 	if (!from_user && hapd->uhr_ecu.state == UHR_ECU_IDLE)
 		return eid;
@@ -900,6 +910,19 @@ int hostapd_send_uhr_params_critical_update(struct hostapd_data *hapd)
 	size_t elem_len;
 	u8 *elem, *elem_end;
 	int ret;
+
+	/*
+	 * IEEE 802.11bn D2.1 section 37.31.2.2: the AP corresponding to the
+	 * nontransmitted BSSID shall not initiate critical update
+	 * notifications
+	 */
+	if (hapd != hostapd_mbssid_get_tx_bss(hapd)) {
+		wpa_printf(MSG_DEBUG,
+			   "UPDATE_UHR_FEATURES [%s]: skipping critical update "
+			   "for nontransmitted BSSID",
+			    hapd->conf->iface);
+		return 0;
+	}
 
 	wpa_printf(MSG_DEBUG,
 		   "UPDATE_UHR_FEATURES [%s]: Initiating UHR enhanced critical update",
@@ -1570,6 +1593,23 @@ void uhr_cur_ap_handle_st_prep_resp(struct hostapd_data *hapd,
 }
 
 
+/* Post the roam notification deferred by the ST Exec Response */
+static void uhr_cur_post_exec_roam(struct hostapd_data *hapd,
+				   struct sta_info *sta)
+{
+	if (!sta->smd_info.exec_roam_pending)
+		return;
+	sta->smd_info.exec_roam_pending = false;
+
+	if (hostapd_smd_roam(hapd, sta, 1, 3, sta->dl_sn_not_transferred,
+			     sta->ul_sn_not_transferred,
+			     hapd->conf->smd.uhr_dl_drain_duration_tu)) {
+		wpa_printf(MSG_DEBUG, "UHR Current AP: Failed to send roam notification - not skipping for now.");
+		sta->smd_info.sap_stats.sap_exec_roam_notify_fail++;
+	}
+}
+
+
 void hostapd_uhr_link_reconf_resp_tx_status(struct hostapd_data *hapd,
 					    struct sta_info *sta,
 					    u8 dialog_token, int ok)
@@ -1578,6 +1618,17 @@ void hostapd_uhr_link_reconf_resp_tx_status(struct hostapd_data *hapd,
 
 	if (!sta)
 		return;
+
+	/* ST Exec Response TX status: post the deferred roam command on
+	 * both ACK and no-ACK; the DL drain timer runs either way. */
+	if (sta->smd_info.exec_roam_pending &&
+	    sta->smd_info.exec_roam_dialog_token == dialog_token) {
+		wpa_printf(MSG_DEBUG,
+			   "UHR ST EXEC: Response to " MACSTR " %s, posting roam command",
+			   MAC2STR(sta->addr), ok ? "ack'ed" : "not ack'ed");
+		uhr_cur_post_exec_roam(hapd, sta);
+		return;
+	}
 
 	for (ap_info = sta->smd_info.ap_list; ap_info; ap_info = ap_info->next) {
 		if (ap_info->state != SMD_AP_STATE_ST_PREP_COMPLETE ||
@@ -2008,10 +2059,6 @@ void uhr_cur_ap_handle_st_exec_resp(struct hostapd_data *hapd,
        int ret;
        u32 dl_drain_duration_sec;
        u32 dl_drain_duration_usec;
-	u32 role = 1;
-	u32 type = 3;
-	u32 dl_sn_not_transferred = 0;
-	u32 ul_sn_not_transferred = 0;
 	u32 dl_drain_time = 0;
 
        wpa_printf(MSG_DEBUG,
@@ -2097,13 +2144,16 @@ void uhr_cur_ap_handle_st_exec_resp(struct hostapd_data *hapd,
        }
 
 	sta->smd_info.sap_stats.sap_exec_ota_resp_sent++;
-	dl_sn_not_transferred = sta->dl_sn_not_transferred;
-	ul_sn_not_transferred = sta->ul_sn_not_transferred;
+
+	/*
+	 * Defer the roam notification to the TX status of the ST Exec
+	 * Response; FW complains if it is posted before the response has
+	 * gone out.
+	 */
+	sta->smd_info.exec_roam_pending = true;
+	sta->smd_info.exec_roam_dialog_token =
+		mgmt_hdr->u.action.u.uhr_link_reconf_resp.dialog_token;
 	dl_drain_time = hapd->conf->smd.uhr_dl_drain_duration_tu;
-	if (hostapd_smd_roam(lhapd, sta, role, type, dl_sn_not_transferred, ul_sn_not_transferred, dl_drain_time)) {
-		wpa_printf(MSG_DEBUG, "UHR Current AP: Failed to send WMI roam notification - not skipping for now.");
-		sta->smd_info.sap_stats.sap_exec_roam_notify_fail++;
-	}
 
 	/* Cancel the ST prep timer before it fires — exec succeeded. */
 	uhr_cur_ap_cancel_st_prep_for_entry(lhapd, sta, target_info);

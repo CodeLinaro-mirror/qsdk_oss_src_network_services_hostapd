@@ -10,6 +10,7 @@
 
 #include "utils/common.h"
 #include "common/ieee802_11_defs.h"
+#include "common/ieee802_11_common.h"
 #include "common/sae.h"
 #include "common/wpa_ctrl.h"
 #include "common/hw_features_common.h"
@@ -244,7 +245,6 @@ static int hostapd_get_sta_phy_mode(struct sta_info *sta,
 				    char *buf, size_t buflen)
 {
 	int ret, len = 0;
-	enum oper_chan_width chwidth;
 
 	ret = os_snprintf(buf, buflen,
 			  "max_STA_phymode=");
@@ -280,28 +280,134 @@ static int hostapd_get_sta_phy_mode(struct sta_info *sta,
 		return len;
 	len += ret;
 
-	chwidth = hostapd_get_oper_chwidth(hapd->iconf);
-	switch (chwidth) {
-	case CONF_OPER_CHWIDTH_USE_HT:
+	if (sta->flags & (WLAN_STA_UHR | WLAN_STA_EHT |
+			  WLAN_STA_HE | WLAN_STA_VHT)) {
+		struct supported_chan_width sta_width;
+		enum chan_width ap_cw, eff_cw;
+		int ap_bw;
+
+		os_memset(&sta_width, 0, sizeof(sta_width));
+		if (sta->vht_capabilities) {
+			u32 vhtcap = le_to_host32(
+				sta->vht_capabilities->vht_capabilities_info);
+
+			if (vhtcap & VHT_CAP_SUPP_CHAN_WIDTH_160MHZ)
+				sta_width.is_160_supported = true;
+			if (vhtcap & VHT_CAP_SUPP_CHAN_WIDTH_160_80PLUS80MHZ) {
+				sta_width.is_160_supported = true;
+				sta_width.is_80p80_supported = true;
+			}
+		}
+		if (sta->he_capab) {
+			u8 cwset = sta->he_capab->he_phy_capab_info[
+				HE_PHYCAP_CHANNEL_WIDTH_SET_IDX];
+
+			if (cwset & HE_PHYCAP_CHANNEL_WIDTH_SET_160MHZ_IN_5G)
+				sta_width.is_160_supported = true;
+			if (cwset & HE_PHYCAP_CHANNEL_WIDTH_SET_80PLUS80MHZ_IN_5G)
+				sta_width.is_80p80_supported = true;
+		}
+		if (sta->eht_capab) {
+			if (sta->eht_capab->phy_cap[
+				EHT_PHYCAP_320MHZ_IN_6GHZ_SUPPORT_IDX] &
+			    EHT_PHYCAP_320MHZ_IN_6GHZ_SUPPORT_MASK)
+				sta_width.is_320_supported = true;
+		}
+
+		if (!(sta->flags & (WLAN_STA_UHR | WLAN_STA_EHT)) &&
+		    hapd->iconf->punct_bitmap) {
+			enum oper_chan_width legacy_width =
+				hostapd_get_oper_chwidth(hapd->iconf);
+			u8 seg0 = hostapd_get_oper_centr_freq_seg0_idx(
+				hapd->iconf);
+			u8 seg1 = hostapd_get_oper_centr_freq_seg1_idx(
+				hapd->iconf);
+			int orig_bw, new_sec;
+
+			orig_bw = hostapd_get_bw_from_oper_width(
+				legacy_width,
+				hapd->iconf->secondary_channel);
+			punct_update_legacy_bw(hapd->iconf->punct_bitmap,
+					       hapd->iconf->channel,
+					       &legacy_width, &seg0, &seg1);
+			new_sec = (seg0 != hapd->iconf->channel) ? 1 : 0;
+			ap_bw = hostapd_get_bw_from_oper_width(legacy_width,
+							       new_sec);
+			wpa_printf(MSG_DEBUG,
+				   "STA " MACSTR
+				   " phymode bw: punct=0x%x reduces ap_bw %d->%d MHz",
+				   MAC2STR(sta->addr),
+				   hapd->iconf->punct_bitmap,
+				   orig_bw, ap_bw);
+		} else {
+			ap_bw = hostapd_get_bw_from_oper_width(
+				hostapd_get_oper_chwidth(hapd->iconf),
+				hapd->iconf->secondary_channel);
+		}
+		switch (ap_bw) {
+		case 320:
+			ap_cw = CHAN_WIDTH_320;
+			break;
+		case 160:
+			ap_cw = CHAN_WIDTH_160;
+			break;
+		case 80:
+			ap_cw = CHAN_WIDTH_80;
+			break;
+		case 40:
+			ap_cw = CHAN_WIDTH_40;
+			break;
+		default:
+			ap_cw = CHAN_WIDTH_20;
+			break;
+		}
+
+		eff_cw = get_sta_operation_chan_width(ap_cw, sta_width);
+		/* Cap by OMN/OMI if STA reported a smaller operating BW */
+		if (sta->cur_chan_width != CHAN_WIDTH_UNKNOWN &&
+		    channel_width_to_int(sta->cur_chan_width) <
+		    channel_width_to_int(eff_cw)) {
+			wpa_printf(MSG_DEBUG,
+				   "STA " MACSTR
+				   " phymode bw: OMN/OMI caps eff %d->%d MHz",
+				   MAC2STR(sta->addr),
+				   channel_width_to_int(eff_cw),
+				   channel_width_to_int(sta->cur_chan_width));
+			eff_cw = sta->cur_chan_width;
+		}
+		wpa_printf(MSG_DEBUG,
+			   "STA " MACSTR
+			   " phymode bw: ap=%d MHz punct=0x%x sta_caps(160=%d 80p80=%d 320=%d) eff=%d MHz",
+			   MAC2STR(sta->addr), ap_bw,
+			   hapd->iconf->punct_bitmap,
+			   sta_width.is_160_supported,
+			   sta_width.is_80p80_supported,
+			   sta_width.is_320_supported,
+			   channel_width_to_int(eff_cw));
 		ret = os_snprintf(buf + len, buflen - len,
-				  "[%s]",
-				  hapd->iconf->secondary_channel ? "40" : "20");
-		break;
-	case CONF_OPER_CHWIDTH_80MHZ:
-		ret = os_snprintf(buf + len, buflen - len,
-				  "[80]");
-		break;
-	case CONF_OPER_CHWIDTH_160MHZ:
-		ret = os_snprintf(buf + len, buflen - len,
-				  "[160]");
-		break;
-	case CONF_OPER_CHWIDTH_320MHZ:
-		ret = os_snprintf(buf + len, buflen - len,
-				  "[320]");
-		break;
-	default:
-		ret = os_snprintf(buf + len, buflen - len,
-				  "[20]");
+				  "[%d]", channel_width_to_int(eff_cw));
+	} else if ((sta->flags & WLAN_STA_HT) && sta->ht_capabilities) {
+		u16 htcap = le_to_host16(
+			sta->ht_capabilities->ht_capabilities_info);
+		bool ht40 = (htcap & HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET) &&
+			    hapd->iconf->secondary_channel;
+
+		/* Cap by OMN/OMI if STA reduced to 20 MHz */
+		if (ht40 && sta->cur_chan_width == CHAN_WIDTH_20)
+			ht40 = false;
+		wpa_printf(MSG_DEBUG,
+			   "STA " MACSTR
+			   " phymode bw: HT ht_cap_40mhz=%d sec_chan=%d eff=%s MHz",
+			   MAC2STR(sta->addr),
+			   !!(htcap & HT_CAP_INFO_SUPP_CHANNEL_WIDTH_SET),
+			   hapd->iconf->secondary_channel,
+			   ht40 ? "40" : "20");
+		if (ht40)
+			ret = os_snprintf(buf + len, buflen - len, "[40]");
+		else
+			ret = os_snprintf(buf + len, buflen - len, "[20]");
+	} else {
+		ret = os_snprintf(buf + len, buflen - len, "[20]");
 	}
 	if (os_snprintf_error(buflen - len, ret))
 		return len;
@@ -1019,8 +1125,8 @@ static int hostapd_get_sta_info(struct hostapd_data *hapd,
 	rx_error = (unsigned long long)data.pn_errors +
 		   (unsigned long long)data.mic_errors +
 		   (unsigned long long)data.decrypt_errors;
-	rx_mgmt_snr = data.mgmt_signal - hapd->iface->lowest_nf;
-	rx_data_snr = data.signal - hapd->iface->lowest_nf;
+	rx_mgmt_snr = data.mgmt_snr;
+	rx_data_snr = data.data_snr;
 	ret = os_snprintf(buf, buflen, "rx_packets=%lu\ntx_packets=%lu\n"
 			  "rx_bytes=%llu\ntx_bytes=%llu\ninactive_msec=%lu\n"
 			  "signal=%d\ntx_failed=%lu\nrx_pn_errors=%u\n"
@@ -3843,6 +3949,10 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
 	u8 mbo[10];
 	size_t mbo_len = 0;
 	void *non_pref_chan = NULL;
+#ifdef CONFIG_IEEE80211BN
+	bool smd_candidate = false;
+	bool smd_enabled = false;
+#endif /* CONFIG_IEEE80211BN */
 
 	if (hwaddr_aton(cmd, addr)) {
 		wpa_printf(MSG_DEBUG, "Invalid STA MAC address");
@@ -3961,6 +4071,30 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
 	if (os_strstr(cmd, " link_removal_imminent=1"))
 		req_mode |= WNM_BSS_TM_REQ_LINK_REMOVAL_IMMINENT;
 
+#ifdef CONFIG_IEEE80211BN
+	if (os_strstr(cmd, " smd=1"))
+		smd_enabled = true;
+
+	if ((req_mode & WNM_BSS_TM_REQ_PREF_CAND_LIST_INCLUDED) && nei_len) {
+		int smd_len = wnm_prepare_smd_candidate_list(hapd, nei_rep,
+							     sizeof(nei_rep), nei_len,
+							     &smd_candidate);
+		if (smd_len < 0) {
+			wpa_printf(MSG_DEBUG,
+				   "Invalid SMD BSS Transition candidate list");
+			ret = -1;
+			goto fail;
+		}
+		if (smd_len != nei_len)
+			nei_len = smd_len;
+		if (smd_candidate)
+			req_mode |= WNM_BSS_TM_REQ_SMD_BSS_TRANSITION;
+	}
+
+	if (smd_enabled)
+		req_mode |= WNM_BSS_TM_REQ_SMD_BSS_TRANSITION;
+#endif /* CONFIG_IEEE80211BN */
+
 #ifdef CONFIG_MBO
 	pos = os_strstr(cmd, "mbo=");
 	if (pos) {
@@ -4025,9 +4159,9 @@ int hostapd_ctrl_iface_bss_tm_req(struct hostapd_data *hapd,
 				  valid_int, bss_term_dur, dialog_token, url,
 				  nei_len ? nei_rep : NULL, nei_len,
 				  mbo_len ? mbo : NULL, mbo_len);
-#ifdef CONFIG_MBO
+#if defined(CONFIG_MBO) || defined(CONFIG_IEEE80211BN)
 fail:
-#endif /* CONFIG_MBO */
+#endif /* CONFIG_MBO || CONFIG_IEEE80211BN */
 	os_free(url);
 	return ret;
 }

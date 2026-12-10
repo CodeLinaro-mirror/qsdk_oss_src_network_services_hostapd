@@ -698,10 +698,8 @@ static int hostapd_ctrl_iface_hs20_deauth_req(struct hostapd_data *hapd,
 static void hostapd_ctrl_iface_update_qos_map_set_len(struct hostapd_data *hapd,
 						      unsigned int len)
 {
-	bool qos_map_enabled = hapd->conf->qos_map_set_len != 0;
-
 	hapd->conf->qos_map_set_len = len;
-	if (qos_map_enabled != (len != 0) && hapd->started &&
+	if (hapd->started &&
 	    ieee802_11_update_beacons(hapd->iface))
 		wpa_printf(MSG_ERROR,
 			   "Failed to update beacons after QoS Map change");
@@ -752,6 +750,27 @@ static int hostapd_ctrl_iface_set_qos_map_set(struct hostapd_data *hapd,
 #else /* CONFIG_QCN_EXTN */
 	hapd->conf->qos_map_set_len = count;
 #endif /* CONFIG_QCN_EXTN */
+
+	return 0;
+}
+
+
+static int hostapd_ctrl_iface_clear_qos_map_set(struct hostapd_data *hapd)
+{
+	if (hostapd_drv_set_qos_map(hapd, NULL, 0)) {
+		wpa_printf(MSG_ERROR, "Failed to clear QoS Map Set in driver");
+		return -1;
+	}
+
+	os_memset(hapd->conf->qos_map_set, 0,
+		  sizeof(hapd->conf->qos_map_set));
+	if (hapd->conf->qos_map_set_len) {
+#ifdef CONFIG_QCN_EXTN
+		hostapd_ctrl_iface_update_qos_map_set_len(hapd, 0);
+	#else /* CONFIG_QCN_EXTN */
+		hapd->conf->qos_map_set_len = 0;
+#endif /* CONFIG_QCN_EXTN */
+	}
 
 	return 0;
 }
@@ -6149,10 +6168,42 @@ static int hostapd_ctrl_iface_chan_switch(struct hostapd_iface *iface,
 	 * cycle triggers DFS_PRE_CAC_EXPIRED for all previously-cleared
 	 * channels, resetting them to USABLE and causing a spurious CAC
 	 * restart on the next DFS_NOP_FINISHED event.
+	 *
+	 * When DFS Puncturing is enabled and the user is switching to the same channel
+	 * and BW as the current operating configuration, skip force_channel_switch and
+	 * use CSA instead.  The disable/re-enable cycle in force_channel_switch loses
+	 * the driver's puncture context.  With disable_csa_dfs,
+	 * ieee80211_abort_cac() is NOT called on radar detection, so the
+	 * channel context remains intact for CSA.
+	 * For a different channel or BW, force_channel_switch is used as
+	 * before since the user is performing a full channel change.
 	 */
 	if (iface->conf->disable_csa_dfs == 1 &&
-	    iface->state == HAPD_IFACE_DFS)
-		return hostapd_force_channel_switch(iface, &settings);
+	    iface->state == HAPD_IFACE_DFS) {
+		bool same_chan_bw = false;
+
+		if (iface->conf->use_ru_puncture_dfs) {
+			u8 seg0_idx = hostapd_get_oper_centr_freq_seg0_idx(iface->conf);
+
+			same_chan_bw =
+				settings.freq_params.freq == iface->freq &&
+				settings.freq_params.center_freq1 == (seg0_idx * 5 + 5000) &&
+				hostapd_chan_width_from_freq_params(&settings.freq_params) ==
+					hostapd_get_oper_chwidth(iface->conf);
+		}
+
+		if (!same_chan_bw)
+			return hostapd_force_channel_switch(iface, &settings);
+
+		wpa_printf(MSG_DEBUG,
+			   "chanswitch: disable_csa_dfs+DFS Puncturing: same channel "
+			   "(%d MHz cf1=%d chanwidth:%d) configured by user, using CSA to "
+			   "preserve driver punct context (punct_bitmap=0x%04x)",
+			   settings.freq_params.freq,
+			   settings.freq_params.center_freq1,
+			   hostapd_get_oper_chwidth(iface->conf),
+			   settings.freq_params.punct_bitmap);
+	}
 
 	/* Trigger mesh CSA before AP channel switch if mesh VAP present */
 	hostapd_ubus_mesh_switch_channel(iface, &settings);
@@ -6801,6 +6852,11 @@ hostapd_ctrl_iface_update_uhr_features(struct hostapd_data *hapd, char *cmd)
 			npca_params_from_mode(&new_npca, npca_info);
 			if (parse_npca_params(hapd, &new_npca, &pos) < 0)
 				return -1;
+			if (new_npca.enable && !hapd->iconf->npca_support) {
+				wpa_printf(MSG_ERROR,
+					   "UPDATE_UHR_FEATURES: NPCA disabled by npca_support=0");
+				return -1;
+			}
 			if (!(upd->mode_changed & BIT(UHR_PARAMS_UPDATE_MODE_ID_NPCA)) ||
 			    os_memcmp(&prev_npca, &new_npca, sizeof(new_npca)) != 0) {
 				mode_changed |= BIT(UHR_PARAMS_UPDATE_MODE_ID_NPCA);
@@ -11816,6 +11872,16 @@ static int hostapd_ctrl_iface_set_muedca_mode(struct hostapd_data *hapd,
 		}
 	}
 
+	if (hapd->iface->state != HAPD_IFACE_ENABLED) {
+		wpa_printf(MSG_ERROR, "EDCA: Interface is not UP");
+		return -1;
+	}
+
+	if (!hapd->started) {
+		wpa_printf(MSG_ERROR, "EDCA: BSS is not started");
+		return -1;
+	}
+
 	wpa_printf(MSG_INFO, "EDCA: set MU-EDCA mode=%d radio=%d", mode, radio_idx);
 
 	if (hostapd_drv_set_muedca_mode(hapd, mode, radio_idx) < 0) {
@@ -12921,6 +12987,14 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 	} else if (os_strncmp(buf, "POLL_STA ", 9) == 0) {
 		if (hostapd_ctrl_iface_poll_sta(hapd, buf + 9))
 			reply_len = -1;
+#ifdef CONFIG_TESTING_OPTIONS
+	} else if (os_strncmp(buf, "NOTIF_DISASSOC ", 15) == 0) {
+		u8 addr[ETH_ALEN];
+		if (hwaddr_aton(buf + 15, addr) == 0)
+			hostapd_notif_disassoc(hapd, addr);
+		else
+			reply_len = -1;
+#endif /* CONFIG_TESTING_OPTIONS */
 	} else if (os_strcmp(buf, "STOP_AP") == 0) {
 		if (hostapd_ctrl_iface_stop_ap(hapd))
 			reply_len = -1;
@@ -12972,6 +13046,9 @@ static int hostapd_ctrl_iface_receive_process(struct hostapd_data *hapd,
 #ifdef CONFIG_INTERWORKING
 	} else if (os_strncmp(buf, "SET_QOS_MAP_SET ", 16) == 0) {
 		if (hostapd_ctrl_iface_set_qos_map_set(hapd, buf + 16))
+			reply_len = -1;
+	} else if (os_strcmp(buf, "CLEAR_QOS_MAP_SET") == 0) {
+		if (hostapd_ctrl_iface_clear_qos_map_set(hapd))
 			reply_len = -1;
 	} else if (os_strncmp(buf, "SEND_QOS_MAP_CONF ", 18) == 0) {
 		if (hostapd_ctrl_iface_send_qos_map_conf(hapd, buf + 18))

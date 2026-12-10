@@ -951,7 +951,7 @@ u8 * hostapd_eid_eht_basic_ml_common(struct hostapd_data *hapd,
 	u16 control;
 	u8 *pos = eid;
 	const u8 *ptr;
-	size_t len, slice_len;
+	size_t len, slice_len, ml_len;
 	u8 link_id;
 	u8 common_info_len;
 	u16 mld_cap;
@@ -964,11 +964,18 @@ u8 * hostapd_eid_eht_basic_ml_common(struct hostapd_data *hapd,
 		return pos;
 #endif /* CONFIG_QCN_EXTN */
 
+	ml_len = hostapd_eid_eht_ml_len(hapd, mld_info, include_mld_id,
+					include_bpcc, include_ext_cap,
+					is_smd, is_uhr_sta, include_bss_load_age,
+					skip_uhr_extn);
+	wpa_printf(MSG_DEBUG, "MLD:%s, ml_len:%zu for %s[%d]", __func__,
+		   ml_len, hapd->conf->iface, hapd->mld_link_id);
+
 	/*
 	 * As the Multi-Link element can exceed the size of 255 bytes need to
 	 * first build it and then handle fragmentation.
 	 */
-	buf = wpabuf_alloc(1024);
+	buf = wpabuf_alloc(ml_len);
 	if (!buf)
 		return pos;
 
@@ -1416,11 +1423,24 @@ size_t hostapd_eid_eht_ml_len(struct hostapd_data *hapd, struct mld_info *info,
 	for (link_id = 0; info && link_id < ARRAY_SIZE(info->links);
 	     link_id++) {
 		struct mld_link_info *link;
+		struct hostapd_data *link_bss;
 		size_t sta_len = EHT_ML_STA_INFO_LEN;
 
 		link = &info->links[link_id];
 		if (!link->valid)
 			continue;
+
+		if (!is_smd && link_id == hapd->mld_link_id)
+			continue;
+
+		link_bss = hostapd_mld_get_link_bss(hapd, link_id);
+		if (!link_bss)
+			continue;
+
+#ifdef CONFIG_QCN_EXTN
+		if (hostapd_is_repurpose_disabled_11be_extn(link_bss->conf))
+			continue;
+#endif
 
 		if (is_smd)
 			sta_len -= 12; /* no Beacon Int/TSF Offset/DTIM Info */
