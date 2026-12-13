@@ -18534,6 +18534,391 @@ fail:
 	return NULL;
 }
 
+/**
+ * hostapd_eid_mbssid_nontx_fixed_len :
+ * Calculates fixed length of a Non-TX BSSID profile subelement.
+ *
+ * bss: Non-TX BSS for which fixed profile length is calculated.
+ * hapd: Current transmitting BSS context.
+ * frame_type: Frame subtype, beacon or probe response.
+ *
+ * Return: Fixed profile length on success;
+ * 0 is not returned by this helper.
+ */
+static size_t hostapd_eid_mbssid_nontx_fixed_len(struct hostapd_data *bss,
+						  struct hostapd_data *hapd,
+						  u32 frame_type)
+{
+	size_t nontx_profile_len;
+
+	/*
+	 * Non-transmitted BSSID Profile subelement layout:
+	 * Subelement ID: 1 octet
+	 * Length: 1 octet
+	 * Nontransmitted BSSID Capability element: 4 octets
+	 * SSID element: 2 octets header + variable payload
+	 * Multiple BSSID Index element: 3 octets
+	 *   (+2 octets DTIM Period and DTIM Count in beacon frames)
+	 *
+	 * Minimum fixed length (probe response, hidden SSID): 1+1+4+2+3 = 11
+	 */
+	nontx_profile_len = 11;
+
+	if (!bss->conf->ignore_broadcast_ssid ||
+	    bss->conf->ignore_broadcast_ssid == 2 ||
+	    (frame_type == WLAN_FC_STYPE_PROBE_RESP && bss == hapd))
+		nontx_profile_len += bss->conf->ssid.ssid_len;
+
+	/* DTIM Period and DTIM Count present only in beacon frames */
+	if (frame_type == WLAN_FC_STYPE_BEACON)
+		nontx_profile_len += 2;
+
+	return nontx_profile_len;
+}
+
+
+/**
+ * hostapd_mbssid_noninheritance_len :
+ * Calculates byte length of the Non-Inheritance element.
+ *
+ * non_inherit_ie: Non-inheritance element information.
+ *
+ * Return: Non-Inheritance element length on success;
+ * 0 if no element is needed.
+ */
+static size_t hostapd_mbssid_noninheritance_len(
+	const struct non_inheritance_elem *non_inherit_ie)
+{
+	if (!non_inherit_ie->ext_elem_len && !non_inherit_ie->elem_len)
+		return 0;
+
+	/*
+	 * Non-Inheritance element layout:
+	 * Element ID (1) + Length (1) + Element ID Extension (1) +
+	 * Element ID List Length (1) + Element ID List (variable) +
+	 * Element ID Extension List Length (1) + Ext List (variable)
+	 */
+	return 2 + 1 + 1 + non_inherit_ie->elem_len +
+	       1 + non_inherit_ie->ext_elem_len;
+}
+
+
+/**
+ * hostapd_mbssid_ie_prefix_len :
+ * Finds longest complete IE prefix that fits within max length.
+ *
+ * ies: IE buffer to inspect.
+ * ies_len: Total length of IE buffer.
+ * max_len: Maximum allowed prefix length.
+ *
+ * Return: Prefix length on success; 0 if no complete IE fits.
+ */
+static size_t hostapd_mbssid_ie_prefix_len(const u8 *ies, size_t ies_len,
+					   size_t max_len)
+{
+	size_t pos = 0, last = 0;
+
+	while (pos + 2 <= ies_len) {
+		size_t elem_len = 2 + ies[pos + 1];
+
+		if (pos + elem_len > ies_len)
+			break;
+		if (pos + elem_len > max_len)
+			break;
+
+		last = pos + elem_len;
+		pos += elem_len;
+	}
+
+	return last;
+}
+
+
+/**
+ * hostapd_mbssid_vendor_tail_len : Returns total byte length of vendor tail.
+ *
+ * bss: Non-TX BSS whose vendor elements are being measured.
+ *
+ * Return: Total vendor tail length on success;
+ * -1 if any vendor element exceeds available space.
+ */
+static ssize_t hostapd_mbssid_vendor_tail_len(struct hostapd_data *bss)
+{
+	size_t j, len = 0, wmm_len, rem_vendor_elem_size;
+
+	rem_vendor_elem_size = MBSSID_NON_TX_VENDOR_ELEM_SIZE(bss);
+
+	/* WMM IE */
+	wmm_len = hostapd_eid_wmm_len(bss);
+	if (wmm_len > rem_vendor_elem_size) {
+		wpa_printf(MSG_DEBUG,
+			   "WMM vendor element size: %zu exceeds available space: %zu",
+			   wmm_len, rem_vendor_elem_size);
+		return -1;
+	}
+
+	len += wmm_len;
+	rem_vendor_elem_size -= wmm_len;
+
+	/* User configured vendor elements */
+	for (j = 0; j < bss->conf->vendor_elements_count; j++) {
+		struct wpabuf *entry = bss->conf->vendor_elements[j];
+
+		if (wpabuf_len(entry) <= rem_vendor_elem_size) {
+			len += wpabuf_len(entry);
+			rem_vendor_elem_size -= wpabuf_len(entry);
+		} else {
+			wpa_printf(MSG_DEBUG,
+				   "Vendor element size:%zu exceeds available space:%zu ",
+				   wpabuf_len(entry), rem_vendor_elem_size);
+			wpa_hexdump(MSG_DEBUG, "Vendor element: ",
+				    wpabuf_head_u8(entry), wpabuf_len(entry));
+			return -1;
+		}
+	}
+
+	return len;
+}
+
+/**
+ * hostapd_mbssid_put_vendor_tail :
+ * Writes WMM IE and configured vendor IEs into the output buffer.
+ *
+ * bss: Non-TX BSS whose vendor elements are written.
+ * eid: Current output buffer write position.
+ * bss_idx: BSS index used for CU tracking bitmaps.
+ * elemid_modified_bmap: Bitmap updated when WMM content changes.
+ *
+ * Return: Updated write pointer past the last written vendor IE on success.
+ */
+static u8 * hostapd_mbssid_put_vendor_tail(struct hostapd_data *bss, u8 *eid,
+					   size_t bss_idx,
+					   u32 *elemid_modified_bmap)
+{
+	size_t j, rem_vendor_elem_size, wmm_len;
+
+	rem_vendor_elem_size = MBSSID_NON_TX_VENDOR_ELEM_SIZE(bss);
+
+	/* WMM IE */
+	wmm_len = hostapd_eid_wmm_len(bss);
+	if (wmm_len) {
+#ifdef CONFIG_IEEE80211BE
+		u8 *startpos = eid;
+                u16 modified_flag = 0;
+#endif /* CONFIG_IEEE80211BE */
+
+		eid = hostapd_eid_wmm(bss, eid, false);
+#ifdef CONFIG_IEEE80211BE
+		hostapd_eid_update_cu_info(bss, &modified_flag, startpos,
+					   eid - startpos, ELEMID_CU_PARAM_WMM);
+		if (modified_flag && elemid_modified_bmap)
+			*elemid_modified_bmap |= BIT(bss_idx);
+#endif /* CONFIG_IEEE80211BE */
+		rem_vendor_elem_size -= wmm_len;
+	}
+
+	/* User configured vendor elements */
+	for (j = 0; j < bss->conf->vendor_elements_count; j++) {
+		struct wpabuf *entry = bss->conf->vendor_elements[j];
+
+		os_memcpy(eid, wpabuf_head(entry), wpabuf_len(entry));
+		eid += wpabuf_len(entry);
+		rem_vendor_elem_size -= wpabuf_len(entry);
+	}
+	bss->conf->available_vendor_elem_size = rem_vendor_elem_size;
+
+	return eid;
+}
+
+/*
+ * hostapd_mbssid_build_profile_buf - Build the complete flat variable IE
+ * buffer for a non-TX BSS profile.
+ *
+ * The buffer contains, in order:
+ *   1. Inheritance-derived optional IEs   (from hostapd_eid_mbssid_nontx_optional_ie)
+ *   2. ML element                          (if MLD AP)
+ *   3. WMM IE + configured vendor IEs
+ *   4. Non-Inheritance IE
+ *
+ * Every IE in this buffer is a complete, self-contained 802.11 element and
+ * may be placed in any MBSSID element that has room.  There is no grouping
+ * or atomicity requirement between them.
+ *
+ * @bss:        non-TX BSS
+ * @hapd:       TX/reporting hapd (used to detect ML-probe case)
+ * @params:     beacon/probe params passed down from the caller
+ * @frame_type: WLAN_FC_STYPE_BEACON or WLAN_FC_STYPE_PROBE_RESP
+ * @bcast_prb_resp: true when building a broadcast probe response
+ * @is_ml_probe: true when this is a directed ML probe (ML IE in frame body)
+ * @out_len:    total byte length of the returned buffer (0 on failure)
+ *
+ * Returns a heap-allocated buffer that the caller must os_free(), or NULL.
+ */
+static u8 *hostapd_mbssid_build_profile_buf(struct hostapd_data *bss,
+					    struct hostapd_data *hapd,
+					    void *params,
+					    u32 frame_type,
+					    bool bcast_prb_resp,
+					    bool is_ml_probe,
+					    size_t *out_len,
+					    size_t bss_idx,
+					    u32 *elemid_modified_bmap)
+{
+	struct non_inheritance_elem ni;
+	ssize_t opt_len = 0, vendor_len = 0;
+	size_t ni_len, ml_len = 0, total;
+	u8 *buf, *p;
+#ifdef CONFIG_IEEE80211BE
+	u8 ext_cap = 0;
+#endif
+
+	*out_len = 0;
+
+	/* 1. Measure inheritance-derived optional IEs (includes NI IE) */
+	os_memset(&ni, 0, sizeof(ni));
+	hostapd_eid_mbssid_nontx_optional_ie(bss, params, &ni,
+					     NULL, &opt_len, frame_type);
+	if (opt_len < 0)
+		return NULL;
+
+	ni_len = hostapd_mbssid_noninheritance_len(&ni);
+
+	/* 2. ML element length */
+#ifdef CONFIG_IEEE80211BE
+#ifdef CONFIG_QCN_EXTN
+	if (!hostapd_is_repurpose_disabled_11be_extn(bss->conf)) {
+#endif
+	if (bss->conf->mld_ap &&
+	    (bss != hapd || frame_type != WLAN_FC_STYPE_PROBE_RESP ||
+	     !is_ml_probe)) {
+		/*
+		 * ext_cap bits are only set for broadcast probe responses and
+		 * beacons, but the ML element itself is always emitted whenever
+		 * the condition above is true.  Compute ext_cap first, then
+		 * always measure ml_len so that profile_buf_len matches what
+		 * the emit side actually writes.
+		 */
+		if (((frame_type == WLAN_FC_STYPE_PROBE_RESP) && bcast_prb_resp) ||
+		    (frame_type == WLAN_FC_STYPE_BEACON)) {
+			if (bss->conf->enable_aal)
+				ext_cap |= BIT(BASIC_MULTI_LINK_CTRL_EXT_RMSL_INFO_EN);
+			if (bss->conf->single_link_emlsr &&
+			    (bss->iface->mld_ext_mld_capa &
+			     BIT(BASIC_MULTI_LINK_CTRL_EXT_EMLSR_ONE_LINK)))
+				ext_cap |= BIT(BASIC_MULTI_LINK_CTRL_EXT_EMLSR_ONE_LINK);
+		}
+		ml_len = hostapd_eid_eht_basic_ml_len(
+			bss, NULL, true, false, ext_cap, true, false,
+			!!(bss->conf->skip_uhr_extn & SKIP_UHR_EXTN_BCN));
+		if (bss->eht_mld_link_removal_inprogress)
+			ml_len += hostapd_eid_eht_ml_reconfig_len(bss);
+	}
+#ifdef CONFIG_QCN_EXTN
+	}
+#endif
+#endif /* CONFIG_IEEE80211BE */
+
+	/* 3. Vendor tail length */
+	vendor_len = hostapd_mbssid_vendor_tail_len(bss);
+	if (vendor_len < 0)
+		return NULL;
+
+	/*
+	 * Total flat buffer:
+	 *   optional IEs (including NI IE) + ML IE + vendor tail + NI IE
+	 */
+	total = (size_t)opt_len + ml_len + vendor_len;
+
+	if (total == 0) {
+		*out_len = 0;
+		return NULL; /* nothing to split */
+	}
+
+	buf = os_malloc(total);
+	if (!buf)
+		return NULL;
+	p = buf;
+
+	/* Emit optional IEs (without NI IE) */
+	if ((size_t)opt_len > ni_len) {
+		struct non_inheritance_elem tmp_ni;
+		ssize_t tmp_len = 0;
+		u8 *opt_end;
+
+		os_memset(&tmp_ni, 0, sizeof(tmp_ni));
+		opt_end = hostapd_eid_mbssid_nontx_optional_ie(
+			bss, params, &tmp_ni, p, &tmp_len, frame_type);
+		if (!opt_end) {
+			os_free(buf);
+			return NULL;
+		}
+
+		p = opt_end;
+	}
+
+	/* Emit ML element */
+#ifdef CONFIG_IEEE80211BE
+#ifdef CONFIG_QCN_EXTN
+	if (!hostapd_is_repurpose_disabled_11be_extn(bss->conf)) {
+#endif
+	if (bss->conf->mld_ap &&
+	    (bss != hapd || frame_type != WLAN_FC_STYPE_PROBE_RESP ||
+	     !is_ml_probe)) {
+		p = hostapd_eid_eht_basic_ml_common(bss, p, NULL,
+						    true, false, ext_cap, false,
+						    true, false,
+						    !!(bss->conf->skip_uhr_extn &
+						       SKIP_UHR_EXTN_BCN));
+		if (bss->eht_mld_link_removal_inprogress)
+			p = hostapd_eid_eht_reconf_ml(bss, p);
+	}
+#ifdef CONFIG_QCN_EXTN
+	}
+#endif
+#endif /* CONFIG_IEEE80211BE */
+
+	/* Emit vendor tail (WMM + vendor IEs) */
+	p = hostapd_mbssid_put_vendor_tail(bss, p, bss_idx, elemid_modified_bmap);
+
+	/* Emit Non-Inheritance IE */
+	if (ni_len > 0) {
+		/*
+		 * Re-derive the NI IE with correct content.  The first call
+		 * above populated `ni`; reuse it directly.
+		 */
+		*p++ = WLAN_EID_EXTENSION;
+		*p++ = 1 + 1 + ni.elem_len + 1 + ni.ext_elem_len;
+		*p++ = WLAN_EID_EXT_NON_INHERITANCE;
+		*p++ = ni.elem_len;
+		os_memcpy(p, ni.elem_list, ni.elem_len);
+		p += ni.elem_len;
+		*p++ = ni.ext_elem_len;
+		os_memcpy(p, ni.ext_elem_list, ni.ext_elem_len);
+		p += ni.ext_elem_len;
+	}
+
+	*out_len = (size_t)(p - buf);
+	return buf;
+}
+
+/**
+ * hostapd_mbssid_clear_split_cache :
+ * Clears the per-group split profile buffer cache.
+ *
+ * group: MBSSID group whose split cache is to be cleared.
+ *
+ * Return: No return value; cache fields are reset to NULL/zero on success.
+ */
+static void
+hostapd_mbssid_clear_split_cache(struct hostapd_multi_mbssid_group *group)
+{
+	if (!group)
+		return;
+	os_free(group->mbssid_split_cache_buf);
+	group->mbssid_split_cache_buf = NULL;
+	group->mbssid_split_cache_buf_len = 0;
+	group->mbssid_split_cache_bss_idx = -1;
+}
 
 /*
  * hostapd_eid_mbssid_elem_split_prof_len - Compute byte length of one MBSSID

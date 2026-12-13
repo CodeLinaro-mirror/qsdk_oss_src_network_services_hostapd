@@ -550,6 +550,12 @@ struct hostapd_multi_mbssid_group {
 	 * reused on the next mesh VAP add instead of growing the group
 	 * array again. */
 	bool is_mesh_group;
+	/* MBSSID split-profile cache: stores the flat variable-IE buffer for
+	 * oversized Non-TX profiles split across multiple MBSSID elements.
+	 */
+	u8   *mbssid_split_cache_buf;     /* profile buffer */
+	int  mbssid_split_cache_bss_idx;    /* BSS index of the Non-Tx BSS */
+	size_t  mbssid_split_cache_buf_len; /* byte length of profile buffer */
 };
 
 /**
