@@ -27673,6 +27673,7 @@ enum qca_vendor_radio_param {
 	QCA_WLAN_VENDOR_RADIO_PARAM_GET_HW_TXPOWER  = 103,
 	/* Dump chainmask table capabilities to kernel logs. */
 	QCA_WLAN_VENDOR_RADIO_PARAM_DUMP_CHMSK_TBL = 104,
+	QCA_WLAN_VENDOR_RADIO_PARAM_BANGRADAR = 106,
 
 	/* Add new params above */
 	QCA_WLAN_VENDOR_RADIO_PARAM_LAST,
