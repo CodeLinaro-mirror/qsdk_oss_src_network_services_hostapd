@@ -326,6 +326,13 @@ int intf_awgn_find_channel_list(struct hostapd_iface *iface, int chan_width,
 			continue;
 		}
 
+		if (chan->freq == (int)iface->freq) {
+			wpa_printf(MSG_DEBUG,
+				   "AWGN: skip current operating channel %d (%d)",
+				   chan->freq, chan->chan);
+			continue;
+		}
+
 		ret = get_centre_freq(chan, chan_width, &new_centre_freq);
 		if (ret) {
 			wpa_printf(MSG_ERROR,
