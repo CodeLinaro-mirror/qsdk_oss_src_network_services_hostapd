@@ -567,6 +567,8 @@ static void handle_auth_pasn_comeback(struct pasn_data *pasn,
 			      wpabuf_len(buf), 0, pasn->freq, 0);
 	if (ret)
 		wpa_printf(MSG_INFO, "PASN: Failed to send comeback frame 2");
+	else if (pasn->auth_alg == WLAN_AUTH_EPPKE)
+		pasn->defer_sta_cleanup = true;
 
 	wpabuf_free(buf);
 }
@@ -782,6 +784,9 @@ done:
 			      wpabuf_len(buf), 0, pasn->freq, 0);
 	if (ret)
 		wpa_printf(MSG_INFO, "send_auth_reply: Send failed");
+	else if (status != WLAN_STATUS_SUCCESS &&
+		 pasn->auth_alg == WLAN_AUTH_EPPKE)
+		pasn->defer_sta_cleanup = true;
 
 	wpabuf_free(rsn_buf);
 	pasn->frame = buf;
